@@ -199,6 +199,7 @@ export interface BookStageCanvasProps {
   onDragEnd?: (info?: DragEndReleaseInfo) => void;
   energyBurstVisual?: EnergyBurstVisualFrame | null;
   fingerLaserVisual?: FingerLaserVisualState | null;
+  recoilFrame?: number;
   dualLaserVisual?: DualLaserVisualState | null;
   suppressHeavyFilter?: boolean;
   transitionTelemetry?: ProjectionTelemetry | null;
@@ -398,6 +399,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   onDragEnd,
   energyBurstVisual = null,
   fingerLaserVisual = null,
+  recoilFrame = 0,
   dualLaserVisual = null,
   suppressHeavyFilter = false,
   transitionTelemetry = null,
@@ -3815,6 +3817,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             zoom={zoom}
             darkMode={darkMode}
             showDorsalSpines={showDorsalSpines}
+            recoilFrame={recoilFrame}
             isPanning={dragState?.type === 'pan'}
             isMotionActive={isMotionActive}
             suppressHeavyFilter={suppressHeavyFilter}

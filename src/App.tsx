@@ -212,6 +212,7 @@ export default function App() {
 
   const [energyBurstVisual, setEnergyBurstVisual] = useState<EnergyBurstVisualFrame | null>(null);
   const [fingerLaserVisual, setFingerLaserVisual] = useState<FingerLaserVisualState | null>(null);
+  const [recoilFrame, setRecoilFrame] = useState(0);
   const [showDualLaserCalibration, setShowDualLaserCalibration] = useState(false);
   const fingerLaserAnimRef = useRef<number | null>(null);
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
@@ -666,6 +667,7 @@ export default function App() {
           fingerLaserAnimRef.current = null;
           setIsPoseTransitioning(false);
           setFingerLaserVisual(null);
+          setRecoilFrame(0);
           setTransitionTelemetry(null);
           engine.resetToTPose({ preserveConstraints: true });
           return;
@@ -700,6 +702,7 @@ export default function App() {
             rippleAmp: frame.rippleAmp,
             phase: frame.phase,
           });
+          setRecoilFrame(frame.frameNumber);
           setTransitionTelemetry({
             simFrame: (discreteIdx + 1) * SIM_FRAMES_PER_PROJECTED,
             projectedFrame: discreteIdx + 1,
@@ -1553,6 +1556,7 @@ export default function App() {
           onDragEnd={handleElastiHoseSnap}
           energyBurstVisual={energyBurstVisual}
           fingerLaserVisual={fingerLaserVisual}
+          recoilFrame={recoilFrame}
           dualLaserVisual={dualLaserVisual}
           transitionTelemetry={transitionTelemetry}
           suppressHeavyFilter={introStage !== 'complete' || Boolean(energyBurstVisual?.active)}
