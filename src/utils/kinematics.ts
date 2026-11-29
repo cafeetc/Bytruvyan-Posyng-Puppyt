@@ -1717,7 +1717,7 @@ export function solveFaceplateLookIK(
   const rawPitchDelta = shortestAngleDelta(-90, desiredCrownWorldDeg);
   const maxTotalPitch = bypassLimits ? 82 : 48;
   const pitchDelta = Math.max(-maxTotalPitch, Math.min(maxTotalPitch, rawPitchDelta));
-  const charge = Math.min(1, dist / 420);
+  const charge = Math.min(1, dist / 320);
   const verticalFollow = Math.max(-1, Math.min(1, Math.tanh(dy / 240))) * charge;
 
   const pitchShares: ReadonlyArray<{ id: JointId; ratio: number }> = [
@@ -1755,14 +1755,14 @@ export function solveFaceplateLookIK(
   // primary IK target. This keeps the response readable without translating
   // the root or breaking the planted-foot path.
   const chargeDeltas: ReadonlyArray<{ id: JointId; delta: number }> = [
-    { id: 'swivelR', delta: 4 * charge },
-    { id: 'swivelL', delta: -4 * charge },
-    { id: 'braceR', delta: -5 * charge },
-    { id: 'braceL', delta: 5 * charge },
-    { id: 'humerusR', delta: -5 * charge },
-    { id: 'humerusL', delta: 5 * charge },
-    { id: 'forearmR', delta: 3 * charge },
-    { id: 'forearmL', delta: -3 * charge },
+    { id: 'swivelR', delta: 7 * charge },
+    { id: 'swivelL', delta: -7 * charge },
+    { id: 'braceR', delta: -8 * charge },
+    { id: 'braceL', delta: 8 * charge },
+    { id: 'humerusR', delta: -8 * charge },
+    { id: 'humerusL', delta: 8 * charge },
+    { id: 'forearmR', delta: 5 * charge },
+    { id: 'forearmL', delta: -5 * charge },
     { id: 'hipR', delta: 2 * charge },
     { id: 'hipL', delta: -2 * charge },
     { id: 'femurR', delta: -1.5 * charge },
@@ -2282,13 +2282,14 @@ export function solveFingerLaserPointIK(
   const sideSign = isRight ? 1 : -1;
   const aimDirectionDeg = Math.atan2(dy, dx) * RAD_TO_DEG;
   const shoulderSweep = Math.max(-18, Math.min(18, aimDirectionDeg * 0.18));
+  const laserOpposite = -1;
   const reactionAngles: Partial<Record<JointId, number>> = {
-    [humerusId]: sideSign * 5 * tension,
+    [humerusId]: laserOpposite * sideSign * 5 * tension,
     // Stronger elbow bend and wrist counter-rotation keep the fingertip
     // aligned with the cursor while preserving a loose, organic response.
-    [isRight ? 'forearmR' : 'forearmL']: -sideSign * 18 * tension,
-    [handId]: sideSign * 13 * tension,
-    [isRight ? 'thumbR' : 'thumbL']: sideSign * 9 * tension,
+    [isRight ? 'forearmR' : 'forearmL']: laserOpposite * -sideSign * 18 * tension,
+    [handId]: laserOpposite * sideSign * 13 * tension,
+    [isRight ? 'thumbR' : 'thumbL']: laserOpposite * sideSign * 9 * tension,
     lumbar: shoulderSweep * tension * 0.34,
     thorax: shoulderSweep * tension * 0.48,
     neck: -shoulderSweep * tension * 0.22,
