@@ -3309,8 +3309,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             beginPanDrag(e);
             return;
           }
-          if (e.button === 0 && e.target === e.currentTarget) {
+          if (e.button === 0) {
             onCanvasClick?.();
+          }
+          if (e.button === 0 && e.target === e.currentTarget) {
             const world = clientToRigWorld(e.clientX, e.clientY);
             const nearestJointId = findNearestJointId(world, computedJointsRef.current);
             if (nearestJointId) onSelectJoint(nearestJointId);
