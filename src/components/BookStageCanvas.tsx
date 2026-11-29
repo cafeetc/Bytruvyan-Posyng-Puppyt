@@ -2849,14 +2849,21 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 },
               };
 
-        if (targetJointId === 'hipR' || targetJointId === 'hipL') {
+        const isThumbRotation = targetJointId === 'thumbR' || targetJointId === 'thumbL';
+        if (isThumbRotation) {
+          // Thumb FK is deliberately local. Do not let legacy pressure pins,
+          // grounding, or chained constraints recruit other joints.
+          nextArmature = { ...nextArmature, pinnedTargets: undefined };
+        }
+
+        if (!isThumbRotation && (targetJointId === 'hipR' || targetJointId === 'hipL')) {
           nextArmature = solveGroundedLoinAdjustment(curArmature, nextArmature, originOffset, {
             groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
             bypassLimits,
           });
         }
 
-        if (curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
+        if (!isThumbRotation && curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
           nextArmature = solveChainedPinConstraints(nextArmature, originOffset, {
             excludedIds: [targetJointId],
             solver: rigSystems.solver,
