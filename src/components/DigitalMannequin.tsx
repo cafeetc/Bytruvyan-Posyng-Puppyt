@@ -1834,6 +1834,10 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
 
         {/* Bottom Shoulder Swivel Magnetic Pressure Engine */}
         {(() => {
+          // The magnetic stretch affordance is legacy UI. Keep its callbacks
+          // available for compatibility, but do not render a scaling control.
+          return null;
+
           const swivelR = computedJoints.swivelR;
           const swivelL = computedJoints.swivelL;
           const sep = armature.shoulderSwivelSeparation ?? { x: 0, y: 0 };
