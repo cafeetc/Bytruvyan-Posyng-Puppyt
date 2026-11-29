@@ -780,6 +780,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       </g>
 
+      {/* Back-mode hip bones: hidden in the clean front-facing cardboard view. */}
+      {showDorsalSpines && (
+        <>
       {/* Active Hip-Thigh Extension Silhouettes (bodyFill upper-thigh flare + faceFill inner swivel) */}
       <g
         transform={toMatrixAttr(svgMatrices.hipR)}
@@ -896,6 +899,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         />
         <circle cx="787" cy="1100" r="14" vectorEffect="non-scaling-stroke" />
       </g>
+
+        </>
+      )}
 
       {/* Torso Shield (solid bodyFill matching other bones, layered behind active swivels) */}
       <g

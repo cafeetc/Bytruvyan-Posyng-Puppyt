@@ -1474,14 +1474,14 @@ export default function App() {
             onClick={() =>
               handleUpdateRigSystems({ showDorsalSpines: !(constraints.showDorsalSpines ?? false) })
             }
-            title="Toggle digital cave art dorsal spines and skull triangle"
+            title="Toggle Back mode: reveal the cardboard cutout bones and hips"
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               (constraints.showDorsalSpines ?? false)
                 ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
             }`}
           >
-            <span>Spines</span>
+            <span>{constraints.showDorsalSpines ?? false ? 'Back' : 'Front'}</span>
           </button>
 
           <span className="h-4 w-px bg-[#EBE0F5]/14 mx-0.5" aria-hidden="true" />
@@ -1553,6 +1553,7 @@ export default function App() {
           onCancelPoseTransition={cancelPoseTransition}
           onCommitPoseHistory={commitPoseHistory}
           rigSystems={constraints}
+          showDorsalSpines={constraints.showDorsalSpines ?? false}
           onUpdateRigSystems={handleUpdateRigSystems}
           planquetteReachActive={introStage === 'input_name'}
           onFaceplateDragChange={handleFaceplateDragChange}

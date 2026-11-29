@@ -156,6 +156,7 @@ export interface BookStageCanvasProps {
   onCancelPoseTransition?: () => void;
   onCommitPoseHistory: () => void;
   rigSystems: RigSystemsConfig;
+  showDorsalSpines?: boolean;
   onUpdateRigSystems: (patch: Partial<RigSystemsConfig>) => void;
   worldOverlay?: React.ReactNode;
   planquetteReachActive?: boolean;
@@ -380,6 +381,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   onCancelPoseTransition,
   onCommitPoseHistory,
   rigSystems,
+  showDorsalSpines = false,
   onUpdateRigSystems,
   worldOverlay,
   planquetteReachActive = false,
@@ -3776,6 +3778,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             selectedJointId={selectedJointId}
             zoom={zoom}
             darkMode={darkMode}
+            showDorsalSpines={showDorsalSpines}
             isPanning={dragState?.type === 'pan'}
             isMotionActive={isMotionActive}
             suppressHeavyFilter={suppressHeavyFilter}
