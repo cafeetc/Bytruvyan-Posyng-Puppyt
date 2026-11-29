@@ -52,6 +52,7 @@ import {
   PoseFrame60,
   computeEnergyBurstVisualFrame,
   computeFingerLaserReleaseFrame,
+  computeTapeRipplePath,
   computePoseEnergy,
   evaluateBurstCorrectionFrame,
   selectStrongestPoseFromWindow,
@@ -692,13 +693,21 @@ export default function App() {
           engine.setArmature(frame.armature, null);
           const comp = computeArmature(frame.armature, DEFAULT_CANVAS_ORIGIN);
           const liveTip = comp[tipId];
+          const alignedRipplePathD = frame.ripplePathD
+            ? computeTapeRipplePath(
+                { x: liveTip.x, y: liveTip.y },
+                frame.beamEnd,
+                frame.rippleAmp ?? 0,
+                3.5
+              )
+            : undefined;
           setFingerLaserVisual({
             active: frame.beamActive,
             side: laserRelease.side,
             beamStart: { x: liveTip.x, y: liveTip.y },
             beamEnd: frame.beamEnd,
             dotOpacity: frame.dotOpacity,
-            ripplePathD: frame.ripplePathD,
+            ripplePathD: alignedRipplePathD,
             rippleAmp: frame.rippleAmp,
             phase: frame.phase,
           });

@@ -662,11 +662,12 @@ export function computeFingerLaserReleaseFrame(
       x: tipOrigin.x + (dotAtRelease.x - tipOrigin.x) * beamFraction,
       y: tipOrigin.y + (dotAtRelease.y - tipOrigin.y) * beamFraction,
     };
-    const poseT = 1 - Math.pow(1 - u, 1.85);
     const rippleAmp = Math.sin(u * Math.PI) * 16;
     const ripplePathD = computeTapeRipplePath(tipOrigin, beamEnd, rippleAmp, 3.5);
     return {
-      armature: interpolateArmatures(fromArmature, toArmature, poseT, 'linear'),
+      // Keep the hand snapped at the release pose until the tape reaches the
+      // fingertip. The body recoil belongs to the following inertia phase.
+      armature: fromArmature,
       beamActive: beamFraction > 0.01,
       beamStart: tipOrigin,
       beamEnd,
