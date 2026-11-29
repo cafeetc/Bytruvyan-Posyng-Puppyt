@@ -751,21 +751,6 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
   const armVisualFlipL =
     Math.abs(armFlipCosL) < 0.14 ? (armFlipCosL >= 0 ? 0.14 : -0.14) : armFlipCosL;
 
-  const effThumbR = state.joints.thumbR?.localAngle ?? JOINT_SPEC_MAP.thumbR.defaultLocalAngle;
-  const effThumbL = state.joints.thumbL?.localAngle ?? JOINT_SPEC_MAP.thumbL.defaultLocalAngle;
-  const thumbDevR = Math.abs(effThumbR - JOINT_SPEC_MAP.thumbR.defaultLocalAngle);
-  const thumbDevL = Math.abs(effThumbL - JOINT_SPEC_MAP.thumbL.defaultLocalAngle);
-  const forearmTwistR = 1 - Math.abs(armFlipCosR);
-  const forearmTwistL = 1 - Math.abs(armFlipCosL);
-  const thumbLockStrainRatioR = Math.max(
-    0,
-    Math.min(1, Math.max(0, (thumbDevR - 10) / 36) + (thumbDevR > 6 ? forearmTwistR * 0.45 : 0))
-  );
-  const thumbLockStrainRatioL = Math.max(
-    0,
-    Math.min(1, Math.max(0, (thumbDevL - 10) / 36) + (thumbDevL > 6 ? forearmTwistL * 0.45 : 0))
-  );
-
   for (const spec of JOINT_SPECS) {
     const runtime = state.joints[spec.id] ?? {
       localAngle: spec.defaultLocalAngle,
@@ -1186,17 +1171,6 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
       ? applyAffine(matrix, spec.restTip[0], spec.restTip[1])
       : { x: originPt.x, y: originPt.y };
 
-    const thumbLockStrainRatio =
-      spec.id === 'thumbR' || spec.id === 'thumbTipR' || spec.id === 'handR'
-        ? thumbLockStrainRatioR
-        : spec.id === 'thumbL' || spec.id === 'thumbTipL' || spec.id === 'handL'
-        ? thumbLockStrainRatioL
-        : undefined;
-    const isThumbJoint =
-      spec.id === 'thumbR' ||
-      spec.id === 'thumbTipR' ||
-      spec.id === 'thumbL' ||
-      spec.id === 'thumbTipL';
     const isLoinJoint =
       spec.id === 'hipR' ||
       spec.id === 'hipL' ||
@@ -1227,13 +1201,6 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
         ? { shoulderSwivelPressureRatio }
         : {}),
       ...(isLoinJoint ? { loinStretchRatio } : {}),
-      ...(thumbLockStrainRatio !== undefined ? { thumbLockStrainRatio } : {}),
-      ...(isThumbJoint && thumbLockStrainRatio !== undefined
-        ? {
-            isStrained: thumbLockStrainRatio > 0.15,
-            tensionRatio: thumbLockStrainRatio,
-          }
-        : {}),
       ...(armReverseFactor !== undefined ? { armReverseFactor } : {}),
     };
   }
@@ -1674,7 +1641,7 @@ export function solveFaceplateLookIK(
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
   collarHold?: FaceplateLookCollarHold,
-  options?: { bypassLimits?: boolean; groundY?: number }
+  options?: { bypassLimits?: boolean; groundY?: number; pullTarget?: Point2D }
 ): ArmatureState {
   const bypassLimits = options?.bypassLimits ?? false;
   const initial = computeArmature(state, canvasOrigin);
@@ -1687,10 +1654,16 @@ export function solveFaceplateLookIK(
   const dy = targetY - restFaceCenter.y;
   const dist = Math.hypot(dx, dy);
 
+  const pullX = options?.pullTarget?.x ?? targetX;
+  const pullY = options?.pullTarget?.y ?? targetY;
+  const pullDx = pullX - restFaceCenter.x;
+  const pullDy = pullY - restFaceCenter.y;
+  const pullDist = Math.hypot(pullDx, pullDy);
+
   let current = setJointMode(state, 'lip', 'IK');
   current = { ...current, neckLift: 0 };
 
-  if (dist < 1) {
+  if (dist < 1 && pullDist < 1) {
     current = setFaceplateOffset(current, 0, 0);
     return stabilizeLookCollars(state, current, collarHold);
   }
@@ -1705,7 +1678,10 @@ export function solveFaceplateLookIK(
   const rawPitchDelta = shortestAngleDelta(-90, desiredCrownWorldDeg);
   const maxTotalPitch = bypassLimits ? 82 : 48;
   const pitchDelta = Math.max(-maxTotalPitch, Math.min(maxTotalPitch, rawPitchDelta));
-  const charge = Math.min(1, dist / 320);
+  const charge = Math.min(1, pullDist / 320);
+  const pullFactor = Math.tanh(pullDist / 380);
+  const awayX = pullDist > 1e-3 ? -pullDx / pullDist : 0;
+  const awayY = pullDist > 1e-3 ? -pullDy / pullDist : 0;
   const verticalFollow = Math.max(-1, Math.min(1, Math.tanh(dy / 240))) * charge;
 
   const pitchShares: ReadonlyArray<{ id: JointId; ratio: number }> = [
@@ -1733,28 +1709,49 @@ export function solveFaceplateLookIK(
       : Math.max(limits[0], Math.min(limits[1], candidate));
     nextJoints[id] = { ...runtime, localAngle: clamped };
   }
+  const isGrounded = Boolean(options?.groundY !== undefined || state.isAnchorPinned);
+  const pelvisRt = current.joints.pelvis;
+  const pelvisAllowRot = pelvisRt && pelvisRt.mode !== 'PIN' && pelvisRt.physicsMode !== 'rigid' && !isGrounded;
+  const rootAwayTilt = pelvisAllowRot
+    ? awayX * 9.5 * pullFactor * getPhysicsMultiplier(pelvisRt)
+    : 0;
   current = {
     ...current,
+    rootRotation: applyJointAngleConstraint(state.rootRotation + rootAwayTilt, current.continuousSpin),
     joints: nextJoints,
   };
 
-  // Charging reaction: the gaze pull recruits the shoulder girdle, arms, and
-  // stance legs in small, bounded amounts while the faceplate remains the
-  // primary IK target. This keeps the response readable without translating
-  // the root or breaking the planted-foot path.
+  // Progressive lean-away as the faceplate cannon is pulled further out:
+  // pelvis, spine, and braced stance lean away from the pull vector while
+  // the neck and head counter-aim toward the cannon line.
+  const spineLeanAwayDeg = awayX * 26 * pullFactor;
+  const crouchBrace = isGrounded ? 0 : Math.max(0, awayY * 0.48 + Math.abs(awayX) * 0.22) * pullFactor;
+
   const chargeDeltas: ReadonlyArray<{ id: JointId; delta: number }> = [
-    { id: 'swivelR', delta: 7 * charge },
-    { id: 'swivelL', delta: -7 * charge },
+    { id: 'lumbar', delta: spineLeanAwayDeg * 0.45 },
+    { id: 'thorax', delta: spineLeanAwayDeg * 0.55 },
+    { id: 'neck', delta: -spineLeanAwayDeg * 0.45 },
+    { id: 'head', delta: -spineLeanAwayDeg * 0.35 },
+    { id: 'swivelR', delta: 7 * charge + awayX * 8 * pullFactor },
+    { id: 'swivelL', delta: -7 * charge + awayX * 8 * pullFactor },
     { id: 'braceR', delta: -8 * charge },
     { id: 'braceL', delta: 8 * charge },
-    { id: 'humerusR', delta: -8 * charge },
-    { id: 'humerusL', delta: 8 * charge },
+    { id: 'humerusR', delta: -8 * charge + awayX * 12 * pullFactor },
+    { id: 'humerusL', delta: 8 * charge + awayX * 12 * pullFactor },
     { id: 'forearmR', delta: 5 * charge },
     { id: 'forearmL', delta: -5 * charge },
-    { id: 'hipR', delta: 2 * charge },
-    { id: 'hipL', delta: -2 * charge },
-    { id: 'femurR', delta: -1.5 * charge },
-    { id: 'femurL', delta: 1.5 * charge },
+    ...(isGrounded
+      ? []
+      : ([
+          { id: 'hipR', delta: 2 * charge + awayX * 4 * pullFactor },
+          { id: 'hipL', delta: -2 * charge + awayX * 4 * pullFactor },
+          { id: 'femurR', delta: -1.5 * charge + 14 * crouchBrace + awayX * 8 * pullFactor },
+          { id: 'femurL', delta: 1.5 * charge - 14 * crouchBrace + awayX * 8 * pullFactor },
+          { id: 'shinR', delta: -28 * crouchBrace },
+          { id: 'shinL', delta: 28 * crouchBrace },
+          { id: 'footR', delta: 14 * crouchBrace - rootAwayTilt },
+          { id: 'footL', delta: -14 * crouchBrace - rootAwayTilt },
+        ] as const)),
     // Keep the faceplate-following motion coherent when the target drops:
     // the torso leads, the elbows/wrists trail, and both thumbs settle with
     // the pointing hands instead of remaining frozen in the old pose.
@@ -1785,9 +1782,11 @@ export function solveFaceplateLookIK(
   }
   current = { ...current, joints: chargedJoints };
   if (options?.groundY !== undefined) {
-    for (const side of ['R', 'L'] as const) {
-      const pin = getGroundContactPin(initial[`foot${side}`], initial[`toe${side}`], options.groundY, side);
-      if ((pin.supportWeight ?? 0) > 0) current = solvePlantedStanceLeg(current, side, pin, canvasOrigin);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const side of ['R', 'L'] as const) {
+        const pin = getGroundContactPin(initial[`foot${side}`], initial[`toe${side}`], options.groundY, side);
+        if ((pin.supportWeight ?? 0) > 0) current = solvePlantedStanceLeg(current, side, pin, canvasOrigin);
+      }
     }
   }
 
@@ -2367,733 +2366,88 @@ export function solveFingerLaserPointIK(
   return current;
 }
 
-export const THUMB_LOCK_OFFHAND_FRAMES = 6;
+export const DIGIT_SEPARATION_CLAMP_DEG = 90;
 
-export function solveThumbLockIK(
+/**
+ * Mutual 90° digit coupling:
+ * - When the thumb is rotated >90° away from the finger, the thumb starts pulling/controlling the finger.
+ * - Symmetrically, when the finger is independently rotated >90° away from the thumb, the finger pulls/controls the thumb.
+ */
+export function applyDigitSeparationCoupling(
   state: ArmatureState,
-  jointId: 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-  targetX: number,
-  targetY: number,
-  canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
-    bypassLimits?: boolean;
-    offhandProgress?: number;
-    groundY?: number;
-    allowRootTranslation?: boolean;
-  }
+  drivenJointId: 'thumbR' | 'thumbL' | 'fingerR' | 'fingerL',
+  nextDrivenLocalAngle: number,
+  options?: { bypassLimits?: boolean }
 ): ArmatureState {
-  const bypassLimits = options?.bypassLimits ?? false;
-  const offhandRatio = Math.max(0, Math.min(1, options?.offhandProgress ?? 1));
-  const isRight = jointId === 'thumbR' || jointId === 'thumbTipR';
-  const sideSign = isRight ? 1 : -1;
-  const otherSign = -sideSign;
+  const isRight = drivenJointId.endsWith('R');
+  const isThumbDriven = drivenJointId.startsWith('thumb');
+  const otherJointId: JointId = isThumbDriven
+    ? isRight
+      ? 'fingerR'
+      : 'fingerL'
+    : isRight
+    ? 'thumbR'
+    : 'thumbL';
 
-  const humerusId: JointId = isRight ? 'humerusR' : 'humerusL';
-  const forearmId: JointId = isRight ? 'forearmR' : 'forearmL';
-  const handId: JointId = isRight ? 'handR' : 'handL';
-  const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
-  const fingerId: JointId = isRight ? 'fingerR' : 'fingerL';
-  const swivelId: JointId = isRight ? 'swivelR' : 'swivelL';
-  const braceId: JointId = isRight ? 'braceR' : 'braceL';
+  const drivenRt = state.joints[drivenJointId];
+  const otherRt = state.joints[otherJointId];
+  if (!drivenRt) return state;
 
-  const otherSwivelId: JointId = isRight ? 'swivelL' : 'swivelR';
-  const otherBraceId: JointId = isRight ? 'braceL' : 'braceR';
-  const otherHumerusId: JointId = isRight ? 'humerusL' : 'humerusR';
-  const otherForearmId: JointId = isRight ? 'forearmL' : 'forearmR';
-  const otherHandId: JointId = isRight ? 'handL' : 'handR';
-  const otherFingerId: JointId = isRight ? 'fingerL' : 'fingerR';
-  const otherFingerTipId: JointId = isRight ? 'fingerTipL' : 'fingerTipR';
-  const otherThumbId: JointId = isRight ? 'thumbL' : 'thumbR';
+  const continuous = Boolean(state.continuousSpin || options?.bypassLimits);
+  const resolvedDriven = applyJointAngleConstraint(nextDrivenLocalAngle, continuous);
 
-  const startRawComp = evaluateRawArmature(state);
-  const startComp = computeArmature(state, canvasOrigin);
-  const thumbHandleStart = startComp[jointId];
+  if (!otherRt) {
+    return {
+      ...state,
+      joints: {
+        ...state.joints,
+        [drivenJointId]: { ...drivenRt, localAngle: resolvedDriven },
+      },
+    };
+  }
 
-  const startFloorY = Math.max(
-    startComp.footR.y,
-    startComp.toeR.endY,
-    startComp.footL.y,
-    startComp.toeL.endY
+  const delta = shortestAngleDelta(otherRt.localAngle, resolvedDriven);
+  if (Math.abs(delta) <= DIGIT_SEPARATION_CLAMP_DEG) {
+    return {
+      ...state,
+      joints: {
+        ...state.joints,
+        [drivenJointId]: { ...drivenRt, localAngle: resolvedDriven },
+      },
+    };
+  }
+
+  const sign = Math.sign(delta) || 1;
+  const excess = delta - sign * DIGIT_SEPARATION_CLAMP_DEG;
+  const otherLocked = otherRt.mode === 'PIN' || otherRt.physicsMode === 'rigid';
+
+  if (otherLocked) {
+    const clampedDriven = applyJointAngleConstraint(
+      otherRt.localAngle + sign * DIGIT_SEPARATION_CLAMP_DEG,
+      continuous
+    );
+    return {
+      ...state,
+      joints: {
+        ...state.joints,
+        [drivenJointId]: { ...drivenRt, localAngle: clampedDriven },
+      },
+    };
+  }
+
+  const nextOtherLocal = applyJointAngleConstraint(
+    otherRt.localAngle + excess,
+    continuous
   );
-  const floorY = options?.groundY ?? startFloorY;
 
-  const dx = targetX - thumbHandleStart.x;
-  const dy = targetY - thumbHandleStart.y;
-  const pullDist = Math.hypot(dx, dy);
-  const compliance = Math.tanh(pullDist / 52);
-  const engage = Math.min(1, Math.tanh(pullDist / 34) * 1.12);
-  const offhandEngage = engage * offhandRatio;
-  const offhandCompliance = compliance * offhandRatio;
-
-  // Thumb lock changes the upper body, but must not unpin or translate the
-  // environmental anchor. Feet stay planted just as they do in other modes.
-  let current: ArmatureState = {
+  return {
     ...state,
-    rootX: state.rootX,
-    rootY: state.rootY,
-    // Anchor-pinned evaluation recenters the whole rig after every upper-body
-    // change. That recentering is what makes the feet appear to slide. Keep
-    // the root coordinates fixed for this solve and let the upper body move.
-    isAnchorPinned: false,
-    joints: { ...state.joints },
+    joints: {
+      ...state.joints,
+      [drivenJointId]: { ...drivenRt, localAngle: resolvedDriven },
+      [otherJointId]: { ...otherRt, localAngle: nextOtherLocal },
+    },
   };
-
-  const applyJointTarget = (
-    armature: ArmatureState,
-    id: JointId,
-    nextAngle: number,
-    overrideLimits?: readonly [number, number]
-  ): ArmatureState => {
-    const rt = armature.joints[id];
-    const spec = JOINT_SPEC_MAP[id];
-    if (!rt || !spec || spec.locked || rt.mode === 'PIN' || rt.physicsMode === 'rigid') {
-      return armature;
-    }
-    const mult = getPhysicsMultiplier(rt);
-    if (mult === 0) return armature;
-    const baseAngle = state.joints[id]?.localAngle ?? spec.defaultLocalAngle;
-    let resolved = applyJointAngleConstraint(
-      baseAngle + shortestAngleDelta(baseAngle, nextAngle) * mult,
-      armature.continuousSpin
-    );
-    const activeLimits = overrideLimits ?? spec.limits;
-    if (!bypassLimits && activeLimits) {
-      resolved = Math.max(activeLimits[0], Math.min(activeLimits[1], resolved));
-    }
-    return {
-      ...armature,
-      joints: {
-        ...armature.joints,
-        [id]: { ...rt, localAngle: resolved },
-      },
-    };
-  };
-
-  // Interpolate directly in localAngle space so high-raised arms sweep downward outside the torso
-  // rather than taking a shorter wrap path backward through the head.
-  const blendJointLinear = (
-    armature: ArmatureState,
-    id: JointId,
-    targetAngle: number,
-    t: number,
-    overrideLimits?: readonly [number, number]
-  ): ArmatureState => {
-    const rt = armature.joints[id];
-    const spec = JOINT_SPEC_MAP[id];
-    if (!rt || !spec || spec.locked || rt.mode === 'PIN' || rt.physicsMode === 'rigid') {
-      return armature;
-    }
-    const mult = getPhysicsMultiplier(rt);
-    if (mult === 0) return armature;
-    const baseAngle = state.joints[id]?.localAngle ?? spec.defaultLocalAngle;
-    let resolved = baseAngle + (targetAngle - baseAngle) * Math.max(0, Math.min(1, t)) * mult;
-    const activeLimits = overrideLimits ?? spec.limits;
-    if (!bypassLimits && activeLimits) {
-      resolved = Math.max(activeLimits[0], Math.min(activeLimits[1], resolved));
-    }
-    return {
-      ...armature,
-      joints: {
-        ...armature.joints,
-        [id]: { ...rt, localAngle: resolved },
-      },
-    };
-  };
-
-  // 1. Shoulder girdle, spine & hips recoil away from the lock as if trying to pull free
-  current = applyJointTarget(
-    current,
-    swivelId,
-    (state.joints[swivelId]?.localAngle ?? 0) + sideSign * 12 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    braceId,
-    (state.joints[braceId]?.localAngle ?? 0) - sideSign * 16 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    otherSwivelId,
-    (state.joints[otherSwivelId]?.localAngle ?? 0) + otherSign * 10 * offhandCompliance
-  );
-  current = applyJointTarget(
-    current,
-    otherBraceId,
-    (state.joints[otherBraceId]?.localAngle ?? 0) - otherSign * 14 * offhandCompliance
-  );
-
-  // Spine leans away from the locked thumb side (positive = screen right when thumbR on screen left is held)
-  current = applyJointTarget(
-    current,
-    'lumbar',
-    (state.joints.lumbar?.localAngle ?? 0) + sideSign * 6 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    'thorax',
-    (state.joints.thorax?.localAngle ?? 0) + sideSign * 8 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    'neck',
-    (state.joints.neck?.localAngle ?? 0) - sideSign * 6 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    'head',
-    (state.joints.head?.localAngle ?? 0) + sideSign * 16 * compliance
-  );
-
-  // Keep the lower body/root transform out of thumb lock. Changing hips or
-  // pelvis rotation here moves both feet, which reads as the figure sliding
-  // instead of the upper body resisting the lock. Recoil remains in the
-  // shoulder, spine, neck, and arm chain above.
-
-  // 2. Move BOTH elbows inward toward the sides of the torso (regardless of prior arm elevation)
-  const postSpineComp = computeArmature(current, canvasOrigin);
-  // Blend down-torso reference gently toward gravity (+90) so inward elbow tuck stays tight to the ribs
-  const torsoTiltDelta = shortestAngleDelta(-90, postSpineComp.thorax.worldAngle);
-  const torsoDownDeg = 90 + torsoTiltDelta * 0.35;
-
-  const computeTuckedHumerusLocal = (id: JointId, tuckOffsetDeg: number): number => {
-    const spec = JOINT_SPEC_MAP[id];
-    const comp = postSpineComp[id];
-    const parent = postSpineComp[spec.parentId!];
-    const desiredWorldDeg = torsoDownDeg + tuckOffsetDeg;
-    let targetLocal = normalizeAngleDeg(
-      desiredWorldDeg - comp.restWorldDeg - parent.cumulativeDeltaDeg
-    );
-    if (!bypassLimits && spec.limits) {
-      targetLocal = Math.max(spec.limits[0], Math.min(spec.limits[1], targetLocal));
-    }
-    return targetLocal;
-  };
-
-  // Right arm (screen left) tucks inward toward +X (torsoDownDeg - 11);
-  // Left arm (screen right) tucks inward toward -X (torsoDownDeg + 11).
-  const lockedTuckLocal = computeTuckedHumerusLocal(humerusId, isRight ? -11 : 11);
-  const otherTuckLocal = computeTuckedHumerusLocal(otherHumerusId, isRight ? 11 : -11);
-
-  current = blendJointLinear(current, humerusId, lockedTuckLocal, engage);
-  current = blendJointLinear(current, otherHumerusId, otherTuckLocal, offhandEngage);
-
-  // 3. Swivel both arms inward so forearms fold naturally across the front of the torso
-  const swivelKey = isRight ? 'armSwivelR' : 'armSwivelL';
-  const baseSwivel = state[swivelKey] ?? 0;
-  const handRtForTwist = current.joints[handId];
-  const twistMult = handRtForTwist ? getPhysicsMultiplier(handRtForTwist) : 1;
-  if (twistMult > 0) {
-    const targetSwivel = isRight ? 180 : -180;
-    current = {
-      ...current,
-      [swivelKey]: normalizeAngleDeg(
-        baseSwivel + shortestAngleDelta(baseSwivel, targetSwivel) * Math.min(1, engage * 1.45) * twistMult
-      ),
-    };
-  }
-
-  const otherSwivelKey = isRight ? 'armSwivelL' : 'armSwivelR';
-  const baseOtherSwivel = state[otherSwivelKey] ?? 0;
-  const otherHandRtForTwist = current.joints[otherHandId];
-  const otherTwistMult = otherHandRtForTwist ? getPhysicsMultiplier(otherHandRtForTwist) : 1;
-  if (otherTwistMult > 0) {
-    const targetOtherSwivel = isRight ? -180 : 180;
-    current = {
-      ...current,
-      [otherSwivelKey]: normalizeAngleDeg(
-        baseOtherSwivel +
-          shortestAngleDelta(baseOtherSwivel, targetOtherSwivel) *
-            Math.min(1, offhandEngage * 1.65) *
-            otherTwistMult
-      ),
-    };
-  }
-
-  // 4. Fold locked forearm inward/forward around the tucked elbow toward target height & front waist
-  const solveLockedArmPose = (armature: ArmatureState, adjustElevation: boolean): ArmatureState => {
-    let next = armature;
-    const tuckedLockComp = computeArmature(next, canvasOrigin);
-    const lockedShoulder = tuckedLockComp[humerusId];
-    const lockedElbow = tuckedLockComp[forearmId];
-    const lockedArmFlip = (tuckedLockComp[forearmId].armReverseFactor ?? 1) >= 0 ? 1 : -1;
-    const lockedRawLimits = JOINT_SPEC_MAP[forearmId].limits!;
-    const lockedForearmLimits =
-      lockedArmFlip < 0
-        ? ([-lockedRawLimits[1], -lockedRawLimits[0]] as const)
-        : lockedRawLimits;
-
-    if (adjustElevation) {
-      const L_hum = Math.max(1, lockedShoulder.effectiveLengthPx);
-      const L_fore = Math.max(1, lockedElbow.effectiveLengthPx);
-      const L_handThumb = Math.max(
-        1,
-        Math.hypot(
-          tuckedLockComp[jointId].x - tuckedLockComp[handId].x,
-          tuckedLockComp[jointId].y - tuckedLockComp[handId].y
-        )
-      );
-      const tuckedElbowY = lockedShoulder.y + L_hum * Math.sin((torsoDownDeg * Math.PI) / 180);
-      const minElbowY = lockedShoulder.y - L_hum * 0.92;
-      const maxElbowY = tuckedElbowY + 12;
-      const foreNeedY = targetY - L_handThumb * 0.2;
-      const desiredElbowY = Math.max(
-        minElbowY,
-        Math.min(maxElbowY, Math.min(tuckedElbowY, foreNeedY + L_fore * 0.68))
-      );
-      const cosElev = Math.max(-0.98, Math.min(0.98, (desiredElbowY - lockedShoulder.y) / L_hum));
-      // Tuck inward toward torso midline: right shoulder (screen left) moves +X, left shoulder moves -X.
-      const inwardSign = isRight ? 1 : -1;
-      const desiredHumWorld =
-        Math.atan2(
-          desiredElbowY - lockedShoulder.y,
-          inwardSign * L_hum * Math.sqrt(Math.max(0.02, 1 - cosElev * cosElev))
-        ) * RAD_TO_DEG;
-      const humSpec = JOINT_SPEC_MAP[humerusId];
-      const humParent = tuckedLockComp[humSpec.parentId!];
-      let nextHumLocal = normalizeAngleDeg(
-        desiredHumWorld - lockedShoulder.restWorldDeg - humParent.cumulativeDeltaDeg
-      );
-      if (!bypassLimits && humSpec.limits) {
-        nextHumLocal = Math.max(humSpec.limits[0], Math.min(humSpec.limits[1], nextHumLocal));
-      }
-      if (Math.abs(targetY - lockedShoulder.y) > L_hum + L_fore + L_handThumb) {
-        const directWorld = Math.atan2(targetY - lockedShoulder.y, targetX - lockedShoulder.x) * RAD_TO_DEG;
-        nextHumLocal = normalizeAngleDeg(
-          directWorld - lockedShoulder.restWorldDeg - humParent.cumulativeDeltaDeg
-        );
-        if (!bypassLimits && humSpec.limits) {
-          nextHumLocal = Math.max(humSpec.limits[0], Math.min(humSpec.limits[1], nextHumLocal));
-        }
-      }
-      next = blendJointLinear(next, humerusId, nextHumLocal, engage);
-    }
-
-    const lockElbowComp = computeArmature(next, canvasOrigin);
-    const elbow2 = lockElbowComp[forearmId];
-    const frontLockAnchorX =
-      lockElbowComp.thorax.x - sideSign * 14 + Math.max(-32, Math.min(32, dx * 0.22));
-    const frontLockAnchorY = adjustElevation
-      ? Math.max(lockElbowComp.thorax.y - 220, Math.min(lockElbowComp.pelvis.y + 42, targetY))
-      : lockElbowComp.lumbar.y - 26 + Math.max(-36, Math.min(36, dy * 0.24));
-    const desiredLockedForearmWorld =
-      Math.atan2(frontLockAnchorY - elbow2.y, frontLockAnchorX - elbow2.x) * RAD_TO_DEG;
-    const rawLockedForearmLocal = normalizeAngleDeg(
-      desiredLockedForearmWorld - lockElbowComp[humerusId].worldAngle
-    );
-    const clampToNearestLimit = (deg: number, limits: readonly [number, number]): number => {
-      const wrapped = normalizeAngleDeg(deg);
-      if (wrapped >= limits[0] && wrapped <= limits[1]) return wrapped;
-      const distMin = Math.abs(shortestAngleDelta(wrapped, limits[0]));
-      const distMax = Math.abs(shortestAngleDelta(wrapped, limits[1]));
-      return distMin <= distMax ? limits[0] : limits[1];
-    };
-    const lockedForearmTargetLocal = bypassLimits
-      ? rawLockedForearmLocal
-      : clampToNearestLimit(rawLockedForearmLocal, lockedForearmLimits);
-    next = blendJointLinear(
-      next,
-      forearmId,
-      lockedForearmTargetLocal,
-      engage,
-      lockedForearmLimits
-    );
-
-    // 5. Wrist counter-torque, defensive finger curl & thumb wrench on locked hand
-    next = applyJointTarget(
-      next,
-      handId,
-      (state.joints[handId]?.localAngle ?? 0) - sideSign * 36 * compliance
-    );
-    next = applyJointTarget(
-      next,
-      fingerId,
-      (state.joints[fingerId]?.localAngle ?? 0) + sideSign * 52 * compliance
-    );
-
-    const postWristComp = computeArmature(next, canvasOrigin);
-    const wristPost = postWristComp[handId];
-    const thumbPost = postWristComp[thumbId];
-    const desiredThumbWorldDeg =
-      pullDist > 1e-3
-        ? Math.atan2(targetY - thumbPost.y, targetX - thumbPost.x) * RAD_TO_DEG
-        : wristPost.worldAngle + (isRight ? 42 : -42);
-    const flipSign = (wristPost.armReverseFactor ?? 1) >= 0 ? 1 : -1;
-    const rawThumbDelta = shortestAngleDelta(wristPost.worldAngle, desiredThumbWorldDeg);
-    const dorsalHyperBias = sideSign * (24 + 22 * compliance);
-    const baseThumbAngle =
-      state.joints[thumbId]?.localAngle ?? JOINT_SPEC_MAP[thumbId].defaultLocalAngle;
-    const fullThumbAngle = rawThumbDelta * flipSign + dorsalHyperBias;
-    const wrenchedThumbAngle =
-      baseThumbAngle + shortestAngleDelta(baseThumbAngle, fullThumbAngle) * compliance;
-    next = applyJointTarget(next, thumbId, wrenchedThumbAngle);
-    return next;
-  };
-
-  // 6. Other forearm & hand transition smoothly over offhandRatio (6 frames) to meet fingertip to base of locked thumb
-  const solveOffhandToThumb = (armature: ArmatureState): ArmatureState => {
-    let next = armature;
-    const preReachComp = computeArmature(next, canvasOrigin);
-    const thumbBaseTarget = { x: preReachComp[thumbId].x, y: preReachComp[thumbId].y };
-    const otherShoulder = preReachComp[humerusId === 'humerusR' ? 'humerusL' : 'humerusR'];
-    let otherElbow = preReachComp[otherForearmId];
-
-    const L_fore = Math.max(1, preReachComp[otherForearmId].effectiveLengthPx);
-    const handToTip = Math.max(
-      1,
-      Math.hypot(
-        preReachComp[otherFingerTipId].x - preReachComp[otherHandId].x,
-        preReachComp[otherFingerTipId].y - preReachComp[otherHandId].y
-      )
-    );
-
-    let ex = thumbBaseTarget.x - otherElbow.x;
-    let ey = thumbBaseTarget.y - otherElbow.y;
-    let distFromElbow = Math.hypot(ex, ey);
-    const maxForeHandReach = L_fore + handToTip - 1.5;
-
-    if (distFromElbow > maxForeHandReach && offhandEngage > 0.05) {
-      const L_hum = Math.max(1, preReachComp[otherHumerusId].effectiveLengthPx);
-      const totalArmReach = L_hum + maxForeHandReach;
-      const distFromShoulder = Math.min(
-        totalArmReach - 1,
-        Math.hypot(thumbBaseTarget.x - otherShoulder.x, thumbBaseTarget.y - otherShoulder.y)
-      );
-      const cosHum = Math.max(
-        -0.999,
-        Math.min(
-          0.999,
-          (L_hum * L_hum + distFromShoulder * distFromShoulder - maxForeHandReach * maxForeHandReach) /
-            (2 * L_hum * Math.max(1, distFromShoulder))
-        )
-      );
-      const shoulderToThumbDeg =
-        Math.atan2(thumbBaseTarget.y - otherShoulder.y, thumbBaseTarget.x - otherShoulder.x) *
-        RAD_TO_DEG;
-      const alphaHumDeg = Math.acos(cosHum) * RAD_TO_DEG;
-      const candA = shoulderToThumbDeg + alphaHumDeg;
-      const candB = shoulderToThumbDeg - alphaHumDeg;
-      const curHumWorld = preReachComp[otherHumerusId].worldAngle;
-      const bestHumWorld =
-        Math.abs(shortestAngleDelta(curHumWorld, candA)) <=
-        Math.abs(shortestAngleDelta(curHumWorld, candB))
-          ? candA
-          : candB;
-      const humDelta = shortestAngleDelta(curHumWorld, bestHumWorld);
-      const curHumLocal = next.joints[otherHumerusId]?.localAngle ?? 0;
-      next = blendJointLinear(next, otherHumerusId, curHumLocal + humDelta, offhandEngage);
-      const updatedElbowComp = computeArmature(next, canvasOrigin);
-      otherElbow = updatedElbowComp[otherForearmId];
-      ex = thumbBaseTarget.x - otherElbow.x;
-      ey = thumbBaseTarget.y - otherElbow.y;
-      distFromElbow = Math.hypot(ex, ey);
-    }
-
-    const afterHumComp = computeArmature(next, canvasOrigin);
-    const otherHumerusWorld = afterHumComp[otherHumerusId].worldAngle;
-    const otherArmFlip = (afterHumComp[otherForearmId].armReverseFactor ?? 1) >= 0 ? 1 : -1;
-    const otherRawLimits = JOINT_SPEC_MAP[otherForearmId].limits!;
-    const otherForearmLimits =
-      otherArmFlip < 0
-        ? ([-otherRawLimits[1], -otherRawLimits[0]] as const)
-        : otherRawLimits;
-
-    const clampedD = Math.max(
-      Math.abs(L_fore - handToTip) + 2,
-      Math.min(maxForeHandReach, distFromElbow)
-    );
-    const cosAlpha = Math.max(
-      -0.9998,
-      Math.min(
-        0.9998,
-        (L_fore * L_fore + clampedD * clampedD - handToTip * handToTip) /
-          (2 * L_fore * clampedD)
-      )
-    );
-    const alphaRad = Math.acos(cosAlpha);
-    const baseRad = Math.atan2(ey, ex);
-
-    const candWorld1 = (baseRad + alphaRad) * RAD_TO_DEG;
-    const candWorld2 = (baseRad - alphaRad) * RAD_TO_DEG;
-    const toValidForearmLocal = (worldDeg: number) => {
-      const raw = normalizeAngleDeg(worldDeg - otherHumerusWorld);
-      if (bypassLimits) return { local: raw, clampedErr: 0, worldDeg };
-      const wrapped = normalizeAngleDeg(raw);
-      let clamped = wrapped;
-      if (wrapped < otherForearmLimits[0] || wrapped > otherForearmLimits[1]) {
-        const dMin = Math.abs(shortestAngleDelta(wrapped, otherForearmLimits[0]));
-        const dMax = Math.abs(shortestAngleDelta(wrapped, otherForearmLimits[1]));
-        clamped = dMin <= dMax ? otherForearmLimits[0] : otherForearmLimits[1];
-      }
-      const wristX = otherElbow.x + L_fore * Math.cos((worldDeg * Math.PI) / 180);
-      const wristY = otherElbow.y + L_fore * Math.sin((worldDeg * Math.PI) / 180);
-      const wantHandWorld = Math.atan2(thumbBaseTarget.y - wristY, thumbBaseTarget.x - wristX) * RAD_TO_DEG;
-      const neededHandLocal = Math.abs(shortestAngleDelta(worldDeg, wantHandWorld));
-      const handPenalty = Math.max(0, neededHandLocal - 80) * 2;
-      return {
-        local: clamped,
-        clampedErr: Math.abs(shortestAngleDelta(raw, clamped)) + handPenalty,
-        worldDeg,
-      };
-    };
-    const eval1 = toValidForearmLocal(candWorld1);
-    const eval2 = toValidForearmLocal(candWorld2);
-    const wristY1 = otherElbow.y + L_fore * Math.sin(baseRad + alphaRad);
-    const wristY2 = otherElbow.y + L_fore * Math.sin(baseRad - alphaRad);
-    const chosenForearmLocal =
-      Math.abs(eval1.clampedErr - eval2.clampedErr) > 1
-        ? eval1.clampedErr < eval2.clampedErr
-          ? eval1.local
-          : eval2.local
-        : wristY1 >= wristY2
-        ? eval1.local
-        : eval2.local;
-
-    next = blendJointLinear(
-      next,
-      otherForearmId,
-      chosenForearmLocal,
-      offhandEngage,
-      otherForearmLimits
-    );
-
-    const afterForeComp = computeArmature(next, canvasOrigin);
-    const otherWrist = afterForeComp[otherHandId];
-    const otherTip = afterForeComp[otherFingerTipId];
-    const curTipDeg =
-      Math.atan2(otherTip.y - otherWrist.y, otherTip.x - otherWrist.x) * RAD_TO_DEG;
-    const wantTipDeg =
-      Math.atan2(thumbBaseTarget.y - otherWrist.y, thumbBaseTarget.x - otherWrist.x) * RAD_TO_DEG;
-    const handAimDelta = shortestAngleDelta(curTipDeg, wantTipDeg);
-    const curOtherHand = next.joints[otherHandId]?.localAngle ?? 0;
-    next = blendJointLinear(
-      next,
-      otherHandId,
-      normalizeAngleDeg(curOtherHand + handAimDelta),
-      offhandEngage
-    );
-
-    const afterOtherHandComp = computeArmature(next, canvasOrigin);
-    const otherFingerJoint = afterOtherHandComp[otherFingerId];
-    const otherTipAfter = afterOtherHandComp[otherFingerTipId];
-    const remCurDeg =
-      Math.atan2(otherTipAfter.y - otherFingerJoint.y, otherTipAfter.x - otherFingerJoint.x) *
-      RAD_TO_DEG;
-    const remWantDeg =
-      Math.atan2(thumbBaseTarget.y - otherFingerJoint.y, thumbBaseTarget.x - otherFingerJoint.x) *
-      RAD_TO_DEG;
-    const otherFingerFlip = (otherFingerJoint.armReverseFactor ?? 1) >= 0 ? 1 : -1;
-    const remDelta = shortestAngleDelta(remCurDeg, remWantDeg) * otherFingerFlip;
-    const curOtherFinger = next.joints[otherFingerId]?.localAngle ?? 0;
-    next = blendJointLinear(
-      next,
-      otherFingerId,
-      curOtherFinger + remDelta,
-      offhandEngage
-    );
-    return next;
-  };
-
-  current = solveLockedArmPose(current, false);
-  current = solveOffhandToThumb(current);
-
-  // 7. Ground-aware root translation + stance leg solve:
-  // Bring the character horizontally toward the locked thumb while keeping feet grounded on floorY
-  // instead of springing upward off the ground.
-  // Thumb lock is an upper-body gesture. Do not translate the root toward the
-  // cursor: that legacy reach compensation is the source of figure-wide foot
-  // sliding. Grounding is handled by the caller's temporary stance pins.
-  const allowThumbRootTranslation = options?.allowRootTranslation ?? true;
-  if (allowThumbRootTranslation && pullDist > 1e-4) {
-    const preTranslateComp = computeArmature(current, canvasOrigin);
-    const solvedHandle = preTranslateComp[jointId];
-    const idealRootX = current.rootX + (targetX - solvedHandle.x);
-    const idealRootY = current.rootY + (targetY - solvedHandle.y);
-
-    const L_femur = Math.max(
-      1,
-      Math.hypot(
-        startComp.shinR.x - startComp.femurR.x,
-        startComp.shinR.y - startComp.femurR.y
-      )
-    );
-    const L_shin = Math.max(
-      1,
-      Math.hypot(
-        startComp.footR.x - startComp.shinR.x,
-        startComp.footR.y - startComp.shinR.y
-      )
-    );
-    const maxLegReach = (L_femur + L_shin) * 0.992;
-    const stanceHalfSpan = Math.max(85, Math.abs(startComp.footR.x - startComp.femurR.x));
-    const maxVerticalLegHeight = Math.sqrt(
-      Math.max(120 * 120, maxLegReach * maxLegReach - stanceHalfSpan * stanceHalfSpan)
-    );
-    const minLegHeight = Math.abs(L_femur - L_shin) + 52;
-    const avgHipY = (preTranslateComp.femurR.y + preTranslateComp.femurL.y) * 0.5;
-    const minGroundedRootY = current.rootY + ((floorY - maxVerticalLegHeight) - avgHipY);
-    const maxGroundedRootY = current.rootY + ((floorY - minLegHeight) - avgHipY);
-
-    if (idealRootY < minGroundedRootY || idealRootY > maxGroundedRootY) {
-      const clampedRootY = Math.max(minGroundedRootY, Math.min(maxGroundedRootY, idealRootY));
-      current = {
-        ...current,
-        isAnchorPinned: false,
-        rootX: idealRootX,
-        rootY: clampedRootY,
-      };
-      current = solveLockedArmPose(current, true);
-      current = solveOffhandToThumb(current);
-
-      const postArmComp = computeArmature(current, canvasOrigin);
-      const postHandle = postArmComp[jointId];
-      const remDx = targetX - postHandle.x;
-      const remDy = targetY - postHandle.y;
-      const nextRootY = current.rootY + remDy;
-      const finalRootY = Math.max(minGroundedRootY, Math.min(maxGroundedRootY, nextRootY));
-      current = {
-        ...current,
-        rootX: current.rootX + remDx,
-        rootY: finalRootY,
-      };
-      // Re-solve offhand to ensure left/right fingertip meets locked thumb base cleanly at final pose
-      current = solveOffhandToThumb(current);
-      const postOffhandComp = computeArmature(current, canvasOrigin);
-      const postOffhandHandle = postOffhandComp[jointId];
-      if (Math.hypot(targetX - postOffhandHandle.x, targetY - postOffhandHandle.y) > 0.5) {
-        const adjRootY = Math.max(
-          minGroundedRootY,
-          Math.min(maxGroundedRootY, current.rootY + (targetY - postOffhandHandle.y))
-        );
-        current = {
-          ...current,
-          rootX: current.rootX + (targetX - postOffhandHandle.x),
-          rootY: adjRootY,
-        };
-      }
-    } else {
-      current = {
-        ...current,
-        isAnchorPinned: false,
-        rootX: idealRootX,
-        rootY: Math.max(minGroundedRootY, Math.min(maxGroundedRootY, idealRootY)),
-      };
-    }
-
-    const stanceAfterRoot = computeArmature(current, canvasOrigin);
-    const plantLegToGround = (armature: ArmatureState, side: 'R' | 'L'): ArmatureState => {
-      const femurId: JointId = side === 'R' ? 'femurR' : 'femurL';
-      const footId: JointId = side === 'R' ? 'footR' : 'footL';
-      const hipJoint = stanceAfterRoot[femurId];
-      const footStart = startComp[footId];
-      const desiredFootX = stanceAfterRoot.pelvis.x + (footStart.x - startComp.pelvis.x);
-      const toFootDx = desiredFootX - hipJoint.x;
-      const toFootDy = floorY - hipJoint.y;
-      if (toFootDy <= 20) return armature;
-      const distToFloor = Math.hypot(toFootDx, toFootDy);
-      if (distToFloor > L_femur + L_shin + 4) {
-        const clampedTarget = {
-          x: hipJoint.x + (toFootDx / distToFloor) * (L_femur + L_shin) * 0.995,
-          y: hipJoint.y + (toFootDy / distToFloor) * (L_femur + L_shin) * 0.995,
-        };
-        return solvePlantedStanceLeg(
-          armature,
-          side,
-          {
-            x: clampedTarget.x,
-            y: clampedTarget.y,
-            jointId: footId,
-            supportWeight: 0.4,
-            worldAngle: footStart.worldAngle,
-          },
-          canvasOrigin
-        );
-      }
-      const maxXAtFloor = Math.sqrt(Math.max(0, maxLegReach * maxLegReach - toFootDy * toFootDy)) * 0.95;
-      const clampedX = hipJoint.x + Math.max(-maxXAtFloor, Math.min(maxXAtFloor, toFootDx));
-      return solvePlantedStanceLeg(
-        armature,
-        side,
-        {
-          x: clampedX,
-          y: floorY,
-          jointId: footId,
-          supportWeight: 1,
-          worldAngle: footStart.worldAngle,
-        },
-        canvasOrigin
-      );
-    };
-
-    current = plantLegToGround(current, 'R');
-    current = plantLegToGround(current, 'L');
-  }
-
-  void otherThumbId;
-  return current;
-}
-
-/**
- * Generates the exact 6-frame offhand transition into the thumb lock while keeping
- * the locked thumb anchored to the cursor and pulling the whole character inward.
- */
-export function buildThumbLockOffhandTransition(
-  startState: ArmatureState,
-  jointId: 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-  targetX: number,
-  targetY: number,
-  canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
-    bypassLimits?: boolean;
-    frames?: number;
-    groundY?: number;
-  }
-): ArmatureState[] {
-  const frameCount = Math.max(2, Math.round(options?.frames ?? THUMB_LOCK_OFFHAND_FRAMES));
-  const sequence: ArmatureState[] = [];
-  for (let i = 1; i <= frameCount; i++) {
-    sequence.push(
-      solveThumbLockIK(startState, jointId, targetX, targetY, canvasOrigin, {
-        bypassLimits: options?.bypassLimits,
-        offhandProgress: i / frameCount,
-        groundY: options?.groundY,
-      })
-    );
-  }
-  return sequence;
-}
-
-/**
- * Universal interpolation rule for thumb lock:
- * Given point A and point B, always emits at least 1 intermediate pose strictly in between
- * (steps >= 2 when A !== B) before arriving at B.
- */
-export function interpolateThumbLockSequence(
-  startState: ArmatureState,
-  jointId: 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-  pointA: Point2D,
-  pointB: Point2D,
-  canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
-    bypassLimits?: boolean;
-    steps?: number;
-    offhandProgress?: number;
-    groundY?: number;
-    allowRootTranslation?: boolean;
-  }
-): ArmatureState[] {
-  const dist = Math.hypot(pointB.x - pointA.x, pointB.y - pointA.y);
-  if (dist <= 1e-4) {
-    return [solveThumbLockIK(startState, jointId, pointB.x, pointB.y, canvasOrigin, options)];
-  }
-  const stepCount = Math.max(2, Math.round(options?.steps ?? Math.max(2, Math.ceil(dist / 6.5))));
-  const frames: ArmatureState[] = [];
-  for (let i = 1; i <= stepCount; i++) {
-    const t = i / stepCount;
-    const ix = pointA.x + (pointB.x - pointA.x) * t;
-    const iy = pointA.y + (pointB.y - pointA.y) * t;
-    frames.push(solveThumbLockIK(startState, jointId, ix, iy, canvasOrigin, options));
-  }
-  return frames;
 }
 
 /**
@@ -3880,14 +3234,14 @@ export function solveJointIK(
     return solveLegTipIK(state, jointId, targetX, targetY, canvasOrigin, options);
   }
 
-  // Pain-compliance digit-lock IK: grabbing a thumb wrenches wrist, forearm swivel, shoulder, and spine
   if (
     jointId === 'thumbTipR' ||
     jointId === 'thumbTipL' ||
     jointId === 'thumbR' ||
     jointId === 'thumbL'
   ) {
-    return solveThumbLockIK(state, jointId, targetX, targetY, canvasOrigin, {
+    const isRight = jointId === 'thumbTipR' || jointId === 'thumbR';
+    return solveBoneAimRotation(state, isRight ? 'thumbR' : 'thumbL', targetX, targetY, canvasOrigin, {
       bypassLimits: options?.constrainLimits === false && options?.softDamp === false,
     });
   }
@@ -3932,73 +3286,192 @@ export interface PressurePlateSolution {
 export function solvePressurePlateContact(
   state: ArmatureState,
   targetY: number,
-  canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 }
+  canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
+  options?: { startGroundY?: number; solver?: 'analytical' | 'fabrik' | 'ccd' }
 ): PressurePlateSolution {
-  const solveAtY = (y: number) => {
+  const initial = computeArmature(state, canvasOrigin);
+  const startGroundY =
+    options?.startGroundY ??
+    Math.max(initial.footR.y, initial.footL.y, initial.toeR.y, initial.toeL.y);
+  const solver = options?.solver ?? 'analytical';
+
+  const initialPins = {
+    R: getGroundContactPin(initial.footR, initial.toeR, startGroundY, 'R'),
+    L: getGroundContactPin(initial.footL, initial.toeL, startGroundY, 'L'),
+  };
+
+  const rotateFootToeToY = (
+    armature: ArmatureState,
+    footId: JointId,
+    toeId: JointId,
+    y: number
+  ): ArmatureState => {
+    const computed = computeArmature(armature, canvasOrigin);
+    const foot = computed[footId];
+    const toe = computed[toeId];
+    const length = Math.hypot(toe.x - foot.x, toe.y - foot.y);
+    if (length < 1e-4) return armature;
+
+    const specLimits = JOINT_SPEC_MAP[footId]?.limits ?? [-180, 180];
+    const baseWorldDeg = foot.worldAngle - foot.localAngle;
+    const sinTarget = Math.max(-1, Math.min(1, (y - foot.y) / length));
+    const angleA = Math.asin(sinTarget) * RAD_TO_DEG;
+    const worldCandidates = [angleA, 180 - angleA];
+    let bestLocalAngle = foot.localAngle;
+    let bestError = Number.POSITIVE_INFINITY;
+    let bestMotion = Number.POSITIVE_INFINITY;
+
+    for (const worldAngle of worldCandidates) {
+      const rawLocalAngle =
+        foot.localAngle + shortestAngleDelta(foot.worldAngle, worldAngle);
+      const localAngle = Math.max(
+        specLimits[0],
+        Math.min(specLimits[1], rawLocalAngle)
+      );
+      const achievedY =
+        foot.y + length * Math.sin((baseWorldDeg + localAngle) * DEG_TO_RAD);
+      const error = Math.abs(achievedY - y);
+      const motion = Math.abs(localAngle - foot.localAngle);
+      if (error < bestError || (Math.abs(error - bestError) < 1e-4 && motion < bestMotion)) {
+        bestLocalAngle = localAngle;
+        bestError = error;
+        bestMotion = motion;
+      }
+    }
+
+    return {
+      ...armature,
+      joints: {
+        ...armature.joints,
+        [footId]: {
+          ...armature.joints[footId],
+          localAngle: applyJointAngleConstraint(bestLocalAngle, armature.continuousSpin),
+        },
+      },
+    };
+  };
+
+  const isSideActiveAtY = (side: 'R' | 'L', y: number): boolean => {
+    const footId: JointId = `foot${side}`;
+    const toeId: JointId = `toe${side}`;
+    const wasGrounded = (initialPins[side].weightAbsorption ?? 0) > 0;
+    const contactLowY = Math.max(initial[footId].y, initial[toeId].y);
+    return wasGrounded || y <= contactLowY;
+  };
+
+  const solveAtY = (y: number): ArmatureState => {
     let next = state;
     for (const side of ['R', 'L'] as const) {
+      if (!isSideActiveAtY(side, y)) continue;
+
       const footId: JointId = `foot${side}`;
       const toeId: JointId = `toe${side}`;
-      const computed = computeArmature(next, canvasOrigin);
-      const foot = computed[footId];
-      const toe = computed[toeId];
-      const length = Math.hypot(toe.x - foot.x, toe.y - foot.y);
-      if (length < 1e-4) continue;
+      const femurId: JointId = `femur${side}`;
+      const shinId: JointId = `shin${side}`;
+      const startAnkle = initial[footId];
+      const startPin = initialPins[side];
+      const footRt = next.joints[footId];
+      const footLimits = JOINT_SPEC_MAP[footId]?.limits ?? [-180, 180];
 
-      const specLimits = JOINT_SPEC_MAP[footId]?.limits ?? [-180, 180];
-      const baseWorldDeg = foot.worldAngle - foot.localAngle;
-      const sinTarget = Math.max(-1, Math.min(1, (y - foot.y) / length));
-      const angleA = Math.asin(sinTarget) * RAD_TO_DEG;
-      const worldCandidates = [angleA, 180 - angleA];
-      let bestLocalAngle = foot.localAngle;
-      let bestError = Number.POSITIVE_INFINITY;
-      let bestMotion = Number.POSITIVE_INFINITY;
-
-      for (const worldAngle of worldCandidates) {
-        const rawLocalAngle =
-          foot.localAngle + shortestAngleDelta(foot.worldAngle, worldAngle);
-        const localAngle = Math.max(
-          specLimits[0],
-          Math.min(specLimits[1], rawLocalAngle)
-        );
-        const achievedY =
-          foot.y + length * Math.sin((baseWorldDeg + localAngle) * DEG_TO_RAD);
-        const error = Math.abs(achievedY - y);
-        const motion = Math.abs(localAngle - foot.localAngle);
-        if (error < bestError || (Math.abs(error - bestError) < 1e-4 && motion < bestMotion)) {
-          bestLocalAngle = localAngle;
-          bestError = error;
-          bestMotion = motion;
-        }
+      // If this foot began with the ankle already lifted (toe absorbing weight) and ground
+      // remains below the lifted ankle, keep the toe absorbing weight until ground rises back to the ankle.
+      if (startPin.controlJoint === 'toe' && y > startAnkle.y + 0.5) {
+        next = rotateFootToeToY(next, footId, toeId, y);
+        continue;
       }
 
-      next = {
-        ...next,
-        joints: {
-          ...next.joints,
-          [footId]: {
-            ...next.joints[footId],
-            localAngle: applyJointAngleConstraint(bestLocalAngle, next.continuousSpin),
+      // Stage 1: Anchors (ankles) absorb shifting ground FIRST via leg IK, preserving foot level.
+      const hipPos = computeArmature(next, canvasOrigin)[femurId];
+      const L1 = Math.max(
+        1,
+        Math.hypot(initial[shinId].x - initial[femurId].x, initial[shinId].y - initial[femurId].y)
+      );
+      const L2 = Math.max(
+        1,
+        Math.hypot(startAnkle.x - initial[shinId].x, startAnkle.y - initial[shinId].y)
+      );
+      const minReach = Math.abs(L1 - L2) + 18;
+      const dxFromHip = startAnkle.x - hipPos.x;
+      const minVerticalGap = Math.sqrt(Math.max(0, minReach * minReach - dxFromHip * dxFromHip));
+      const highestAnkleY = hipPos.y + minVerticalGap;
+      const clampedAnkleTargetY = y < highestAnkleY ? highestAnkleY : y;
+
+      next = solveJointIK(next, footId, startAnkle.x, clampedAnkleTargetY, canvasOrigin, {
+        solver,
+        softDamp: false,
+        constrainLimits: true,
+      });
+
+      // Keep the foot level with its anchor orientation while the ankle is in grounded control.
+      if (footRt && footRt.mode !== 'PIN' && footRt.physicsMode !== 'rigid') {
+        const afterLeg = computeArmature(next, canvasOrigin);
+        const deltaFoot = shortestAngleDelta(afterLeg[footId].worldAngle, startAnkle.worldAngle);
+        const alignedFootAngle = Math.max(
+          footLimits[0],
+          Math.min(
+            footLimits[1],
+            applyJointAngleConstraint(
+              next.joints[footId].localAngle + deltaFoot,
+              next.continuousSpin
+            )
+          )
+        );
+        next = {
+          ...next,
+          joints: {
+            ...next.joints,
+            [footId]: {
+              ...next.joints[footId],
+              localAngle: alignedFootAngle,
+            },
           },
-        },
-      };
+        };
+      }
+
+      // Stage 2: Only when the ankle cannot reach the lowered ground (ankle leaves grounded state),
+      // does the toe take control and rotate down to absorb the weight.
+      const afterAnkle = computeArmature(next, canvasOrigin)[footId];
+      if (y - afterAnkle.y > 0.5) {
+        next = rotateFootToeToY(next, footId, toeId, y);
+      }
     }
     return next;
   };
 
   const first = solveAtY(targetY);
   const firstJoints = computeArmature(first, canvasOrigin);
-  const rightError = Math.abs(firstJoints.toeR.y - targetY);
-  const leftError = Math.abs(firstJoints.toeL.y - targetY);
-  if (Math.max(rightError, leftError) <= 1.5) {
+  const movingDown = targetY >= startGroundY;
+  const activeSides = (['R', 'L'] as const).filter((side) => isSideActiveAtY(side, targetY));
+
+  if (activeSides.length === 0) {
     return { armature: first, pressurePlateY: targetY, atHardStop: false };
   }
 
-  const initial = computeArmature(state, canvasOrigin);
-  const movingDown = targetY >= (initial.toeR.y + initial.toeL.y) / 2;
-  const hardStopY = movingDown
-    ? Math.min(firstJoints.toeR.y, firstJoints.toeL.y)
-    : Math.max(firstJoints.toeR.y, firstJoints.toeL.y);
+  let hasHardStop = false;
+  let hardStopY = targetY;
+
+  for (const side of activeSides) {
+    const foot = firstJoints[`foot${side}`];
+    const toe = firstJoints[`toe${side}`];
+    if (movingDown) {
+      const deepestY = Math.max(foot.y, toe.y);
+      if (deepestY < targetY - 1.5) {
+        hasHardStop = true;
+        hardStopY = Math.min(hardStopY, deepestY);
+      }
+    } else {
+      const ankleY = foot.y;
+      if (ankleY > targetY + 1.5) {
+        hasHardStop = true;
+        hardStopY = Math.max(hardStopY, ankleY);
+      }
+    }
+  }
+
+  if (!hasHardStop) {
+    return { armature: first, pressurePlateY: targetY, atHardStop: false };
+  }
+
   const pressurePlateY = movingDown
     ? Math.min(targetY, hardStopY)
     : Math.max(targetY, hardStopY);
@@ -4274,6 +3747,15 @@ export function setCollarToggleState(
  */
 export const GROUND_CONTACT_TOLERANCE_PX = 12;
 
+export function computeWeightAbsorption(
+  jointY: number,
+  groundY: number,
+  tolerancePx: number = GROUND_CONTACT_TOLERANCE_PX
+): number {
+  const distance = Math.abs(groundY - jointY);
+  return Math.max(0, Math.min(1, 1 - distance / tolerancePx));
+}
+
 export function getGroundContactPin(
   ankle: ComputedJoint,
   toe: ComputedJoint,
@@ -4281,22 +3763,29 @@ export function getGroundContactPin(
   side: 'R' | 'L',
   lockToGround: boolean = false
 ): GroundContactPin {
-  const ankleDistance = Math.abs(groundY - ankle.y);
-  const toeDistance = Math.abs(groundY - toe.y);
-  const ankleIsCloser = ankleDistance <= toeDistance;
-  const contactDistance = Math.min(ankleDistance, toeDistance);
-  const supportWeight = Math.max(
-    0,
-    Math.min(1, 1 - contactDistance / GROUND_CONTACT_TOLERANCE_PX)
-  );
-  const useAnkle = ankleIsCloser || supportWeight <= 0;
+  const ankleWeightAbsorption = computeWeightAbsorption(ankle.y, groundY);
+  const toeWeightAbsorption = computeWeightAbsorption(toe.y, groundY);
+  // Ankle anchor is the primary center of gravity for the foot & toe;
+  // toe takes control ONLY when the ankle leaves a grounded state while the toe remains grounded, absorbing the weight.
+  const ankleGrounded = ankleWeightAbsorption > 0;
+  const toeTakesControl = !ankleGrounded && toeWeightAbsorption > 0;
+  const useAnkle = !toeTakesControl;
   const contact = useAnkle ? ankle : toe;
+  const activeWeightAbsorption = lockToGround
+    ? 1
+    : useAnkle
+    ? Math.max(ankleWeightAbsorption, toeWeightAbsorption)
+    : toeWeightAbsorption;
 
   return {
     x: contact.x,
     y: lockToGround ? groundY : contact.y,
     jointId: useAnkle ? (side === 'R' ? 'footR' : 'footL') : side === 'R' ? 'toeR' : 'toeL',
-    supportWeight: lockToGround ? 1 : supportWeight,
+    weightAbsorption: activeWeightAbsorption,
+    ankleWeightAbsorption: lockToGround && useAnkle ? 1 : ankleWeightAbsorption,
+    toeWeightAbsorption: lockToGround && !useAnkle ? 1 : toeWeightAbsorption,
+    controlJoint: useAnkle ? 'ankle' : 'toe',
+    supportWeight: activeWeightAbsorption,
     worldAngle: useAnkle ? ankle.worldAngle : undefined,
   };
 }

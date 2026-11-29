@@ -198,10 +198,54 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     history.replaceState(null, '', url);
     setRunning(active);
   }
-  return <nav aria-label="Studio mode" className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
-    {bugs.length > 0 && <button onClick={download} title="Download recent findings">{bugs.length} findings ↓</button>}
-    {archiveError && <span role="alert">File write failed · download findings</span>}
-    <button aria-pressed={!running} className="studio-control px-2 py-1" onClick={() => selectMode(false)}>Pose</button>
-    <button aria-pressed={running} className="studio-control px-2 py-1" title={running ? status : 'Run automated pose checks locally'} onClick={() => selectMode(true)}>TAFFY</button>
-  </nav>;
+  return (
+    <>
+      <button
+        type="button"
+        aria-pressed={running}
+        data-testid="button-toggle-taffy"
+        className={`studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border shrink-0 cursor-pointer ${
+          running
+            ? 'bg-[#2C143B] border-[#6EE7B7] text-[#6EE7B7]'
+            : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B]'
+        }`}
+        title={running ? status || 'Stop automated pose checks' : 'Run automated pose checks locally'}
+        onClick={() => selectMode(!running)}
+      >
+        TAFFY
+      </button>
+      {running && (
+        <nav
+          aria-label="Studio mode"
+          data-testid="taffy-active-row"
+          className="basis-full flex items-center justify-between gap-2 border-t border-[#EBE0F5]/14 pt-1 mt-0.5 text-[11px]"
+        >
+          <span className="font-vera text-[10px] text-[#6EE7B7] truncate min-w-0">
+            TAFFY ACTIVE{status ? ` · ${status}` : ''}
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {bugs.length > 0 && (
+              <button
+                type="button"
+                onClick={download}
+                title="Download recent findings"
+                className="studio-control px-2 py-0.5 text-[10px] rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white cursor-pointer"
+              >
+                {bugs.length} findings ↓
+              </button>
+            )}
+            {archiveError && <span role="alert">File write failed · download findings</span>}
+            <button
+              type="button"
+              aria-pressed={!running}
+              className="studio-control px-2 py-0.5 text-[10px] rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white cursor-pointer"
+              onClick={() => selectMode(false)}
+            >
+              Pose
+            </button>
+          </div>
+        </nav>
+      )}
+    </>
+  );
 }

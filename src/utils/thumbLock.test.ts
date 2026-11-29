@@ -2,277 +2,88 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CANVAS_ORIGIN } from '../engine/PoseEngine.ts';
 import {
-  THUMB_LOCK_OFFHAND_FRAMES,
-  buildThumbLockOffhandTransition,
+  applyDigitSeparationCoupling,
   computeArmature,
   createPosePreset,
-  hasArmaturePoseDelta,
-  interpolateThumbLockSequence,
-  solveThumbLockIK,
+  shortestAngleDelta,
 } from './kinematics.ts';
 
-function setJointLocal(
-  armature: ReturnType<typeof createPosePreset>,
-  id: 'humerusR' | 'humerusL' | 'forearmR' | 'forearmL',
-  localAngle: number
-) {
-  return {
-    ...armature,
-    joints: {
-      ...armature.joints,
-      [id]: {
-        ...armature.joints[id],
-        localAngle,
-      },
-    },
-  };
-}
-
-describe('solveThumbLockIK bilateral elbow tuck and fingertip-to-thumb-base lock', () => {
-  it('moves both elbows inward and brings left fingertip to right thumb base from T-pose', () => {
+describe('Digit Separation Coupling & Hand Rotation (replacing thumb lock)', () => {
+  it('allows independent thumb rotation within 90 degrees of finger', () => {
     const base = {
       ...createPosePreset('tpose'),
       rootX: DEFAULT_CANVAS_ORIGIN.x,
       rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
     };
-    const baseComp = computeArmature(base, DEFAULT_CANVAS_ORIGIN);
-    const initialElbowRDist = Math.abs(baseComp.forearmR.x - baseComp.thorax.x);
-    const initialElbowLDist = Math.abs(baseComp.forearmL.x - baseComp.thorax.x);
+    const fingerInit = base.joints.fingerR.localAngle;
 
-    const targetX = baseComp.thumbR.x + 28;
-    const targetY = baseComp.thumbR.y + 85;
-    const locked = solveThumbLockIK(base, 'thumbR', targetX, targetY, DEFAULT_CANVAS_ORIGIN);
-    const comp = computeArmature(locked, DEFAULT_CANVAS_ORIGIN);
-
-    const lockedElbowRDist = Math.abs(comp.forearmR.x - comp.thorax.x);
-    const lockedElbowLDist = Math.abs(comp.forearmL.x - comp.thorax.x);
-    assert.ok(
-      lockedElbowRDist < initialElbowRDist * 0.55,
-      `Right elbow should tuck inward (${lockedElbowRDist.toFixed(1)} vs ${initialElbowRDist.toFixed(1)})`
-    );
-    assert.ok(
-      lockedElbowLDist < initialElbowLDist * 0.55,
-      `Left elbow should tuck inward (${lockedElbowLDist.toFixed(1)} vs ${initialElbowLDist.toFixed(1)})`
-    );
-
-    const tipToBaseDist = Math.hypot(
-      comp.fingerTipL.x - comp.thumbR.x,
-      comp.fingerTipL.y - comp.thumbR.y
-    );
-    assert.ok(
-      tipToBaseDist < 6,
-      `Left fingertip must meet base of locked right thumb (dist=${tipToBaseDist.toFixed(2)})`
-    );
+    // Rotate thumb by 30 degrees (well within 90 degree separation)
+    const result = applyDigitSeparationCoupling(base, 'thumbR', 30);
+    assert.equal(result.joints.thumbR.localAngle, 30);
+    assert.equal(result.joints.fingerR.localAngle, fingerInit, 'Finger should remain unchanged within 90 deg');
   });
 
-  it('draws a high-raised opposite arm elbow down and inward and still meets thumb base', () => {
-    let raised = {
-      ...createPosePreset('tpose'),
-      rootX: DEFAULT_CANVAS_ORIGIN.x,
-      rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
-    };
-    raised = setJointLocal(raised, 'humerusL', -88);
-    const raisedComp = computeArmature(raised, DEFAULT_CANVAS_ORIGIN);
-    assert.ok(
-      raisedComp.forearmL.y < raisedComp.humerusL.y - 30,
-      'Precondition: left elbow starts raised high above shoulder'
-    );
-
-    const targetX = raisedComp.thumbR.x + 30;
-    const targetY = raisedComp.thumbR.y + 92;
-    const locked = solveThumbLockIK(raised, 'thumbR', targetX, targetY, DEFAULT_CANVAS_ORIGIN);
-    const comp = computeArmature(locked, DEFAULT_CANVAS_ORIGIN);
-
-    assert.ok(
-      comp.forearmL.y > comp.humerusL.y + 20,
-      `Raised left elbow must drop toward torso side (elbowY=${comp.forearmL.y.toFixed(1)}, shoulderY=${comp.humerusL.y.toFixed(1)})`
-    );
-    assert.ok(
-      Math.abs(comp.forearmL.x - comp.thorax.x) < Math.abs(raisedComp.humerusL.x - raisedComp.thorax.x) + 32,
-      'Left elbow must remain tucked inward toward torso side'
-    );
-
-    const tipToBaseDist = Math.hypot(
-      comp.fingerTipL.x - comp.thumbR.x,
-      comp.fingerTipL.y - comp.thumbR.y
-    );
-    assert.ok(
-      tipToBaseDist < 6,
-      `Left fingertip must meet right thumb base even when opposite arm started overhead (dist=${tipToBaseDist.toFixed(2)})`
-    );
-  });
-
-  it('works symmetrically when dragging thumbL while right arm starts raised overhead', () => {
-    let raised = {
-      ...createPosePreset('tpose'),
-      rootX: DEFAULT_CANVAS_ORIGIN.x,
-      rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
-    };
-    raised = setJointLocal(raised, 'humerusR', 88);
-    const raisedComp = computeArmature(raised, DEFAULT_CANVAS_ORIGIN);
-    assert.ok(raisedComp.forearmR.y < raisedComp.humerusR.y - 30);
-
-    const targetX = raisedComp.thumbL.x - 30;
-    const targetY = raisedComp.thumbL.y + 92;
-    const locked = solveThumbLockIK(raised, 'thumbTipL', targetX, targetY, DEFAULT_CANVAS_ORIGIN);
-    const comp = computeArmature(locked, DEFAULT_CANVAS_ORIGIN);
-
-    assert.ok(
-      comp.forearmR.y > comp.humerusR.y + 20,
-      `Raised right elbow must drop toward torso side (elbowY=${comp.forearmR.y.toFixed(1)}, shoulderY=${comp.humerusR.y.toFixed(1)})`
-    );
-    const tipToBaseDist = Math.hypot(
-      comp.fingerTipR.x - comp.thumbL.x,
-      comp.fingerTipR.y - comp.thumbL.y
-    );
-    assert.ok(
-      tipToBaseDist < 6,
-      `Right fingertip must meet left thumb base (dist=${tipToBaseDist.toFixed(2)})`
-    );
-  });
-
-  it('keeps the locked thumb anchored to the cursor instead of snapping away, bringing the whole character toward it', () => {
+  it('causes thumb to drive finger when rotated more than 90 degrees away from finger', () => {
     const base = {
       ...createPosePreset('tpose'),
       rootX: DEFAULT_CANVAS_ORIGIN.x,
       rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
     };
-    const baseComp = computeArmature(base, DEFAULT_CANVAS_ORIGIN);
-    // Pull right thumb (screen left) outward-and-down toward cursor
-    const targetX = baseComp.thumbTipR.x - 45;
-    const targetY = baseComp.thumbTipR.y + 65;
 
-    const locked = solveThumbLockIK(base, 'thumbTipR', targetX, targetY, DEFAULT_CANVAS_ORIGIN);
-    const comp = computeArmature(locked, DEFAULT_CANVAS_ORIGIN);
-
-    // Locked thumb tip stays right at cursor target (does not snap away to torso)
-    const cursorError = Math.hypot(comp.thumbTipR.x - targetX, comp.thumbTipR.y - targetY);
-    assert.ok(
-      cursorError < 2.0,
-      `Locked thumb tip must stay at cursor target instead of snapping away (err=${cursorError.toFixed(2)})`
-    );
-
-    // Whole character (pelvis & thorax) is drawn leftward toward the locked thumb
-    assert.ok(
-      comp.thorax.x < baseComp.thorax.x - 80,
-      `Whole character must translate inward toward the locked thumb (thorax.x ${comp.thorax.x.toFixed(1)} vs ${baseComp.thorax.x.toFixed(1)})`
-    );
-    assert.ok(
-      comp.pelvis.x < baseComp.pelvis.x - 80,
-      `Pelvis must follow whole-character pull toward the cursor (pelvis.x ${comp.pelvis.x.toFixed(1)} vs ${baseComp.pelvis.x.toFixed(1)})`
-    );
-
-    // Upper torso leans slightly away (+X relative to pelvis) as though fighting to pull away
-    assert.ok(
-      comp.thorax.x - comp.pelvis.x > 6,
-      `Character torso should recoil away from lock while pulled in (dx=${(comp.thorax.x - comp.pelvis.x).toFixed(1)})`
-    );
+    // Drive thumb to 120 degrees with finger at 0
+    const result = applyDigitSeparationCoupling(base, 'thumbR', 120);
+    assert.equal(result.joints.thumbR.localAngle, 120);
+    const separation = Math.abs(shortestAngleDelta(result.joints.fingerR.localAngle, 120));
+    assert.ok(separation <= 90.001, `Finger should be dragged along within 90 degrees (actual ${separation})`);
+    assert.ok(result.joints.fingerR.localAngle !== base.joints.fingerR.localAngle, 'Finger local angle must have shifted');
   });
 
-  it('transitions the offhand over exactly six frames while keeping the locked thumb anchored', () => {
-    assert.equal(THUMB_LOCK_OFFHAND_FRAMES, 6);
+  it('causes finger to drive thumb when finger is independently rotated more than 90 degrees away from thumb', () => {
     const base = {
       ...createPosePreset('tpose'),
       rootX: DEFAULT_CANVAS_ORIGIN.x,
       rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
     };
-    const baseComp = computeArmature(base, DEFAULT_CANVAS_ORIGIN);
-    const targetX = baseComp.thumbR.x + 25;
-    const targetY = baseComp.thumbR.y + 88;
 
-    const frames = buildThumbLockOffhandTransition(
-      base,
-      'thumbR',
-      targetX,
-      targetY,
-      DEFAULT_CANVAS_ORIGIN
-    );
-    assert.equal(frames.length, 6, 'Offhand transition must have exactly 6 frames');
-
-    const tipDistances = frames.map((f) => {
-      const c = computeArmature(f, DEFAULT_CANVAS_ORIGIN);
-      const handleErr = Math.hypot(c.thumbR.x - targetX, c.thumbR.y - targetY);
-      assert.ok(handleErr < 2, `Frame locked thumb must stay anchored to cursor (err=${handleErr.toFixed(2)})`);
-      return Math.hypot(c.fingerTipL.x - c.thumbR.x, c.fingerTipL.y - c.thumbR.y);
-    });
-
-    assert.ok(tipDistances[0] > tipDistances[2], 'Offhand must progress across early frames');
-    assert.ok(tipDistances[2] > tipDistances[5], 'Offhand must progress across later frames');
-    assert.ok(tipDistances[5] < 6, `Frame 6 offhand fingertip must reach thumb base (dist=${tipDistances[5].toFixed(2)})`);
+    // Drive finger to 130 degrees with thumb at -22.5
+    const result = applyDigitSeparationCoupling(base, 'fingerR', 130);
+    assert.equal(result.joints.fingerR.localAngle, 130);
+    const separation = Math.abs(shortestAngleDelta(result.joints.thumbR.localAngle, 130));
+    assert.ok(separation <= 90.001, `Thumb should be dragged along within 90 degrees (actual ${separation})`);
+    assert.ok(result.joints.thumbR.localAngle !== base.joints.thumbR.localAngle, 'Thumb local angle must have shifted');
   });
 
-  it('always produces at least one intermediate frame between point A and point B and starts continuously', () => {
+  it('applies symmetrically to the left hand digits (thumbL and fingerL)', () => {
     const base = {
       ...createPosePreset('tpose'),
       rootX: DEFAULT_CANVAS_ORIGIN.x,
       rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
     };
-    const baseComp = computeArmature(base, DEFAULT_CANVAS_ORIGIN);
-    const pointA = { x: baseComp.thumbR.x, y: baseComp.thumbR.y };
-    const pointB = { x: baseComp.thumbR.x + 2, y: baseComp.thumbR.y + 3 };
-    // Even for a tiny 3.6px move, there must be at least 1 intermediate pose strictly in between
-    const shortSeq = interpolateThumbLockSequence(base, 'thumbR', pointA, pointB, DEFAULT_CANVAS_ORIGIN);
-    assert.ok(shortSeq.length >= 2, `Expected >=2 frames between A and B, got ${shortSeq.length}`);
-    assert.ok(hasArmaturePoseDelta(shortSeq[0], shortSeq[shortSeq.length - 1]));
 
-    // At pullDist=0, thumb stays continuous with base pose (no initial jump)
-    const zeroPull = solveThumbLockIK(base, 'thumbR', pointA.x, pointA.y, DEFAULT_CANVAS_ORIGIN);
-    assert.ok(
-      Math.abs(zeroPull.joints.thumbR.localAngle - base.joints.thumbR.localAngle) < 0.01,
-      'Zero pull must start continuously from base thumb angle'
-    );
+    const resultThumb = applyDigitSeparationCoupling(base, 'thumbL', -120);
+    assert.equal(resultThumb.joints.thumbL.localAngle, -120);
+    const sepThumb = Math.abs(shortestAngleDelta(resultThumb.joints.fingerL.localAngle, -120));
+    assert.ok(sepThumb <= 90.001, 'Left finger should couple with left thumb');
+
+    const resultFinger = applyDigitSeparationCoupling(base, 'fingerL', 125);
+    assert.equal(resultFinger.joints.fingerL.localAngle, 125);
+    const sepFinger = Math.abs(shortestAngleDelta(resultFinger.joints.thumbL.localAngle, 125));
+    assert.ok(sepFinger <= 90.001, 'Left thumb should couple with left finger');
   });
 
-  it('keeps feet grounded on floorY instead of springing upward off the ground during thumb lock', () => {
+  it('maintains continuous concentric knuckle placement between wrist and rotated finger without shearing', () => {
     const base = {
       ...createPosePreset('tpose'),
       rootX: DEFAULT_CANVAS_ORIGIN.x,
       rootY: DEFAULT_CANVAS_ORIGIN.y,
-      isAnchorPinned: true,
     };
-    const baseComp = computeArmature(base, DEFAULT_CANVAS_ORIGIN);
-    const floorY = Math.max(
-      baseComp.footR.y,
-      baseComp.toeR.endY,
-      baseComp.footL.y,
-      baseComp.toeL.endY
-    );
+    const coupled = applyDigitSeparationCoupling(base, 'thumbR', 110);
+    const comp = computeArmature(coupled, DEFAULT_CANVAS_ORIGIN);
 
-    const lockedDown = solveThumbLockIK(
-      base,
-      'thumbR',
-      baseComp.thumbR.x + 28,
-      baseComp.thumbR.y + 85,
-      DEFAULT_CANVAS_ORIGIN
-    );
-    const compDown = computeArmature(lockedDown, DEFAULT_CANVAS_ORIGIN);
-    assert.ok(
-      Math.abs(compDown.footR.y - floorY) < 4 && Math.abs(compDown.footL.y - floorY) < 4,
-      `Feet must remain grounded on floorY=${floorY.toFixed(1)} (footR.y=${compDown.footR.y.toFixed(1)}, footL.y=${compDown.footL.y.toFixed(1)})`
-    );
-
-    const lockedHigh = solveThumbLockIK(
-      base,
-      'thumbR',
-      baseComp.thumbR.x - 45,
-      baseComp.thumbR.y - 60,
-      DEFAULT_CANVAS_ORIGIN
-    );
-    const compHigh = computeArmature(lockedHigh, DEFAULT_CANVAS_ORIGIN);
-    assert.ok(
-      Math.abs(compHigh.footR.y - floorY) < 4 && Math.abs(compHigh.footL.y - floorY) < 4,
-      `Feet must stay grounded when pulling thumb upward within reach (footR.y=${compHigh.footR.y.toFixed(1)}, footL.y=${compHigh.footL.y.toFixed(1)})`
-    );
-    const highCursorErr = Math.hypot(
-      compHigh.thumbR.x - (baseComp.thumbR.x - 45),
-      compHigh.thumbR.y - (baseComp.thumbR.y - 60)
-    );
-    assert.ok(highCursorErr < 2.5, `Thumb must still track cursor (err=${highCursorErr.toFixed(2)})`);
+    // Both handR and fingerR share the exact same wrist pivot origin
+    assert.equal(comp.fingerR.x, comp.handR.x, 'Finger knuckle origin X must match wrist');
+    assert.equal(comp.fingerR.y, comp.handR.y, 'Finger knuckle origin Y must match wrist');
+    assert.equal(comp.thumbR.x, comp.handR.x, 'Thumb knuckle origin X must match wrist');
+    assert.equal(comp.thumbR.y, comp.handR.y, 'Thumb knuckle origin Y must match wrist');
   });
 });
