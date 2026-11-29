@@ -107,8 +107,6 @@ const SOLVER_LABELS: Record<RigSystemsConfig['solver'], string> = {
   fabrik: 'FABRIK',
   ccd: 'CCD',
 };
-const PERSISTED_POSE_KEY = 'bitruvius.pose.armature.v1';
-
 export default function App() {
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
@@ -121,21 +119,8 @@ export default function App() {
 
   const engineRef = useRef<ReturnType<typeof createPoseEngine> | null>(null);
   if (!engineRef.current) {
-    let initialArmature: ArmatureState | undefined;
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.localStorage.getItem(PERSISTED_POSE_KEY);
-        const parsed = stored ? (JSON.parse(stored) as ArmatureState) : null;
-        if (parsed && parsed.joints && typeof parsed.rootX === 'number' && typeof parsed.rootY === 'number') {
-          initialArmature = parsed;
-        }
-      } catch {
-        initialArmature = undefined;
-      }
-    }
     engineRef.current = createPoseEngine({
       canvasOrigin: DEFAULT_CANVAS_ORIGIN,
-      initialArmature,
     });
   }
   const engine = engineRef.current;
@@ -257,11 +242,6 @@ export default function App() {
   useEffect(() => {
     return engine.subscribe((next) => {
       setSnapshot(next);
-      try {
-        window.localStorage.setItem(PERSISTED_POSE_KEY, JSON.stringify(next.pose.armature));
-      } catch {
-        // Persistence is best-effort and must never interrupt posing.
-      }
     });
   }, [engine]);
 
