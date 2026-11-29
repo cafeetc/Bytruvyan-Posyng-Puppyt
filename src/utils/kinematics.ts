@@ -1688,6 +1688,18 @@ export function solveFaceplateLookIK(
   const dist = Math.hypot(dx, dy);
 
   let current = setJointMode(state, 'lip', 'IK');
+  // Faceplate drag is a deliberate whole-body charge gesture. Temporarily
+  // free the reactive spine and shoulder links so their motion is visible.
+  current = {
+    ...current,
+    joints: Object.fromEntries(
+      Object.entries(current.joints).map(([id, joint]) =>
+        ['lumbar', 'thorax', 'neck', 'swivelR', 'swivelL', 'braceR', 'braceL'].includes(id) && joint.physicsMode !== 'rigid'
+          ? [id, { ...joint, mode: 'FK' }]
+          : [id, joint]
+      )
+    ) as ArmatureState['joints'],
+  };
   current = { ...current, neckLift: 0 };
 
   if (dist < 1) {
@@ -2064,7 +2076,13 @@ export function solveArmTipIK(
 
   let current: ArmatureState = {
     ...state,
-    joints: { ...state.joints },
+    joints: Object.fromEntries(
+      Object.entries(state.joints).map(([id, joint]) =>
+        ['lumbar', 'thorax', 'neck', 'swivelR', 'swivelL', 'braceR', 'braceL'].includes(id) && joint.physicsMode !== 'rigid'
+          ? [id, { ...joint, mode: 'FK' }]
+          : [id, joint]
+      )
+    ) as ArmatureState['joints'],
   };
 
   const initialComp = computeArmature(current, canvasOrigin);
