@@ -2333,16 +2333,13 @@ export function solveThumbLockIK(
   const offhandEngage = engage * offhandRatio;
   const offhandCompliance = compliance * offhandRatio;
 
-  // Preserve exact world position when unpinning environmental anchor so pullDist=0 stays continuous
-  // and rootX/rootY can bring the whole character inward toward the locked thumb.
-  const initialRootShiftX = startComp.pelvis.x - startRawComp.pelvis.x;
-  const initialRootShiftY = startComp.pelvis.y - startRawComp.pelvis.y;
-
+  // Thumb lock changes the upper body, but must not unpin or translate the
+  // environmental anchor. Feet stay planted just as they do in other modes.
   let current: ArmatureState = {
     ...state,
-    rootX: state.rootX + initialRootShiftX,
-    rootY: state.rootY + initialRootShiftY,
-    isAnchorPinned: pullDist <= 1e-4 ? state.isAnchorPinned : false,
+    rootX: state.rootX,
+    rootY: state.rootY,
+    isAnchorPinned: state.isAnchorPinned,
     joints: { ...state.joints },
   };
 
