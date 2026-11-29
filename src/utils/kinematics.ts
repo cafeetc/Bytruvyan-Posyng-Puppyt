@@ -3699,6 +3699,7 @@ export function solvePlanquetteArmReach(
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
   options?: {
+    groundY?: number;
     solver?: 'analytical' | 'fabrik' | 'ccd';
     softDamp?: boolean;
     constrainLimits?: boolean;
@@ -3774,7 +3775,7 @@ export function solvePlanquetteArmReach(
   const leanShoulder = afterLeanComp[shoulderId];
   const remDx = targetX - leanShoulder.x;
   const remainingDist = Math.hypot(remDx, targetY - leanShoulder.y);
-  const groundY = canvasOrigin.y + computeProportionalCanons().eightHeadTotalPx / 2;
+  const groundY = options?.groundY ?? (canvasOrigin.y + computeProportionalCanons().eightHeadTotalPx / 2);
   const footRPin = getGroundContactPin(afterLeanComp.footR, afterLeanComp.toeR, groundY, 'R');
   const footLPin = getGroundContactPin(afterLeanComp.footL, afterLeanComp.toeL, groundY, 'L');
 
