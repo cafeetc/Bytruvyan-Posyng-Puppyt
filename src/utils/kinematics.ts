@@ -2260,6 +2260,9 @@ export function solveFingerLaserPointIK(
     [isRight ? 'forearmR' : 'forearmL']: -sideSign * 18 * tension,
     [handId]: sideSign * 13 * tension,
     [isRight ? 'thumbR' : 'thumbL']: sideSign * 9 * tension,
+    lumbar: shoulderSweep * tension * 0.34,
+    thorax: shoulderSweep * tension * 0.48,
+    neck: -shoulderSweep * tension * 0.22,
   };
   for (const [jointId, delta] of Object.entries(reactionAngles) as Array<[JointId, number]>) {
     const joint = current.joints[jointId];
