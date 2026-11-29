@@ -2279,6 +2279,10 @@ export function solveFingerLaserPointIK(
   // swivels remain faceplate-only so laser activation cannot jump the pose.
   const tensionRaw = Math.max(0, Math.min(1, (distFromShoulder - armSpanPx * 0.42) / (armSpanPx * 0.58)));
   const tension = tensionRaw * tensionRaw * (3 - 2 * tensionRaw);
+  const forearmTension = Math.max(0, Math.min(1, (tension - 0.16) / 0.84));
+  const wristTension = Math.max(0, Math.min(1, (tension - 0.3) / 0.7));
+  const torsoTension = Math.max(0, Math.min(1, (tension - 0.46) / 0.54));
+  const neckTension = Math.max(0, Math.min(1, (tension - 0.68) / 0.32));
   const sideSign = isRight ? 1 : -1;
   const aimDirectionDeg = Math.atan2(dy, dx) * RAD_TO_DEG;
   const shoulderSweep = Math.max(-18, Math.min(18, aimDirectionDeg * 0.18));
@@ -2287,12 +2291,12 @@ export function solveFingerLaserPointIK(
     [humerusId]: laserOpposite * sideSign * 5 * tension,
     // Stronger elbow bend and wrist counter-rotation keep the fingertip
     // aligned with the cursor while preserving a loose, organic response.
-    [isRight ? 'forearmR' : 'forearmL']: laserOpposite * -sideSign * 18 * tension,
-    [handId]: laserOpposite * sideSign * 13 * tension,
-    [isRight ? 'thumbR' : 'thumbL']: laserOpposite * sideSign * 9 * tension,
-    lumbar: shoulderSweep * tension * 0.34,
-    thorax: shoulderSweep * tension * 0.48,
-    neck: -shoulderSweep * tension * 0.22,
+    [isRight ? 'forearmR' : 'forearmL']: laserOpposite * -sideSign * 18 * forearmTension,
+    [handId]: laserOpposite * sideSign * 13 * wristTension,
+    [isRight ? 'thumbR' : 'thumbL']: laserOpposite * sideSign * 9 * wristTension,
+    lumbar: shoulderSweep * torsoTension * 0.34,
+    thorax: shoulderSweep * torsoTension * 0.48,
+    neck: -shoulderSweep * neckTension * 0.22,
   };
   for (const [jointId, delta] of Object.entries(reactionAngles) as Array<[JointId, number]>) {
     const joint = current.joints[jointId];

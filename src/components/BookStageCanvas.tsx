@@ -3250,14 +3250,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         dragState.jointId === 'toeR' ||
         dragState.jointId === 'toeL'));
   const isFaceplateActive = dragState?.type === 'faceplate_look';
-  const activeLaserSide: 'R' | 'L' | 'both' | null =
-    dragState?.type === 'finger_laser' && dragState.pinnedBoundaryWorld !== null
-      ? dragState.side
-      : forceActiveLaserSide
-      ? forceActiveLaserSide
-      : dualLaserVisual
-      ? 'both'
-      : null;
+  // Laser state is rendered by the beam/ripple layer; the finger itself stays
+  // in its normal ink treatment and never receives a persistent green tint.
+  const activeLaserSide: 'R' | 'L' | 'both' | null = null;
   const activeLaserBeams: Array<{
     side: 'R' | 'L';
     start: Point2D;
