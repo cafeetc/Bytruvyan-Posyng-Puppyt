@@ -2195,7 +2195,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             pointerScreen: clientToScreenLocal(clientX, clientY),
           });
         }
-        projectSimulatedPose(nextArmature, nextEased, { extraFrames: interpFrames });
+        // Thumb lock is rendered by its dedicated RAF; never enqueue these
+        // intermediate poses in the generic projection window.
         if (
           (distFromEased > 0.4 || nextOffhandSimStep < THUMB_LOCK_OFFHAND_SIM_TOTAL) &&
           thumbLockEaseFrameRef.current === null
@@ -2925,7 +2926,15 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           faceplateFireTarget = aimCursor;
         }
       }
-      flushTrailingSimWindow();
+      if (activeDrag?.type === 'thumb_lock') {
+        // Do not replay a stale generic projection frame over the final
+        // thumb-lock pose during release.
+        simPipelineRef.current.windowFrames = [];
+        simPipelineRef.current.lastSimArmature = armatureRef.current;
+        simPipelineRef.current.lastProjectedArmature = armatureRef.current;
+      } else {
+        flushTrailingSimWindow();
+      }
       flushUpdates();
       const releaseArmature = armatureRef.current;
       const releaseComputed = computeArmature(releaseArmature, originOffset);
