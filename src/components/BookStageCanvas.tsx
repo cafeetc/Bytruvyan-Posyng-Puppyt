@@ -3479,7 +3479,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         }}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onPointerLeave={() => {
+        onPointerLeave={(e) => {
+          // A laser aim is a canvas gesture, not a document-level drag. Once
+          // the cursor leaves the stage, release it through the normal recoil
+          // path instead of letting pointer capture keep solving off-canvas.
+          if (dragRef.current?.type === 'finger_laser') {
+            handlePointerUp(e);
+            return;
+          }
           flushPendingPointerMove();
           if (cursorStopTimerRef.current !== null) {
             window.clearTimeout(cursorStopTimerRef.current);
