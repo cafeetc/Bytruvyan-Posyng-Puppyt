@@ -804,6 +804,19 @@ export default function App() {
       // Snap back with the elastic pose transition only. The energy-burst
       // overlay causes a visible flash and is not part of the posing action.
       animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
+      if (releaseInfo?.faceplateRelease) {
+        const canonicalTarget = createPosePreset('tpose', {
+          ...currentArmature,
+          rootX: DEFAULT_CANVAS_ORIGIN.x,
+          rootY: DEFAULT_CANVAS_ORIGIN.y,
+          isAnchorPinned: true,
+          hipToggleSign: 1,
+        });
+        window.setTimeout(
+          () => animateArmatureTo(canonicalTarget, 220, 'tpose', 'elastic'),
+          ELASTI_HOSE_TRANSITION_MS + 20
+        );
+      }
     },
     [
       animateArmatureTo,
