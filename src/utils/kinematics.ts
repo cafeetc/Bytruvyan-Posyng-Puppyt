@@ -1706,6 +1706,7 @@ export function solveFaceplateLookIK(
   const maxTotalPitch = bypassLimits ? 82 : 48;
   const pitchDelta = Math.max(-maxTotalPitch, Math.min(maxTotalPitch, rawPitchDelta));
   const charge = Math.min(1, dist / 420);
+  const verticalFollow = Math.max(-1, Math.min(1, Math.tanh(dy / 240))) * charge;
 
   const pitchShares: ReadonlyArray<{ id: JointId; ratio: number }> = [
     { id: 'head', ratio: 0.55 },
@@ -1754,6 +1755,18 @@ export function solveFaceplateLookIK(
     { id: 'hipL', delta: -2 * charge },
     { id: 'femurR', delta: -1.5 * charge },
     { id: 'femurL', delta: 1.5 * charge },
+    // Keep the faceplate-following motion coherent when the target drops:
+    // the torso leads, the elbows/wrists trail, and both thumbs settle with
+    // the pointing hands instead of remaining frozen in the old pose.
+    { id: 'lumbar', delta: 5 * verticalFollow },
+    { id: 'thorax', delta: 7 * verticalFollow },
+    { id: 'neck', delta: -4 * verticalFollow },
+    { id: 'forearmR', delta: -8 * verticalFollow },
+    { id: 'forearmL', delta: -8 * verticalFollow },
+    { id: 'handR', delta: 6 * verticalFollow },
+    { id: 'handL', delta: 6 * verticalFollow },
+    { id: 'thumbR', delta: 4 * verticalFollow },
+    { id: 'thumbL', delta: 4 * verticalFollow },
   ];
   const chargedJoints = { ...current.joints };
   for (const { id, delta } of chargeDeltas) {
