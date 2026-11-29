@@ -23,6 +23,33 @@ export const SIM_FRAME_MS = 1000 / SIM_FPS;
 export const PROJECT_FRAME_MS = 1000 / PROJECT_FPS;
 export const SIM_FRAMES_PER_PROJECTED = SIM_FPS / PROJECT_FPS; // 5
 
+// Delay the distal joints so the hand carries through the elbow's recovery.
+const cannonChain = [
+  ['swivel', 0, 22], ['humerus', 0.07, 30], ['forearm', 0.15, -23],
+  ['hand', 0.23, 17], ['finger', 0.28, 8], ['thumb', 0.28, -6],
+] as const;
+
+export function faceCannonFrame(from: ArmatureState, rest: ArmatureState, progress: number,
+  shot: { power: number; direction: number }): ArmatureState {
+  if (progress <= 0) return from;
+  if (progress >= 1) return rest;
+  const pose = interpolateArmatures(from, rest, progress, 'smooth');
+  const impulse = shot.power ** 2 * (shot.direction || 1);
+  for (const side of ['R', 'L'] as const) {
+    for (const [bone, lag, degrees] of cannonChain) {
+      const id = `${bone}${side}` as JointId;
+      const t = Math.max(0, (progress - lag) / (1 - lag));
+      const settle = t * t * (3 - 2 * t);
+      const wave = Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) * (1 - t) ** 2 * 3;
+      const joint = from.joints[id];
+      const kick = joint.mode === 'PIN' || joint.physicsMode === 'rigid' ? 0 : degrees * impulse * wave;
+      pose.joints[id] = { ...pose.joints[id], localAngle: joint.localAngle +
+        shortestAngleDelta(joint.localAngle, rest.joints[id].localAngle) * settle + (side === 'R' ? kick : -kick) };
+    }
+  }
+  return pose;
+}
+
 export const CURSOR_PX_PER_SIM_FRAME = 6.5;
 export const HIGH_ENERGY_POSE_THRESHOLD = 0.24;
 export const ENERGY_BURST_MIN_MS = 500;

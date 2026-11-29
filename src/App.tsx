@@ -56,6 +56,7 @@ import {
   computeTapeRipplePath,
   computePoseEnergy,
   evaluateBurstCorrectionFrame,
+  faceCannonFrame,
   selectStrongestPoseFromWindow,
 } from './utils/frameProjection';
 import {
@@ -252,10 +253,7 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
-  const settleTimer = useRef<number | undefined>(undefined);
   const cancelPoseTransition = useCallback(() => {
-    window.clearTimeout(settleTimer.current);
-    settleTimer.current = undefined;
     setRecoilFrame(0);
     if (transitionRef.current) {
       cancelAnimationFrame(transitionRef.current.rafId);
@@ -500,10 +498,11 @@ export default function App() {
       durationMs: number = DEFAULT_POSE_TRANSITION_MS,
       targetPreset: 'tpose' | null = null,
       easing: TransitionEasing = 'smooth',
-      burstConfig?: { energy: number; centroid: Point2D }
+      burstConfig?: { energy: number; centroid: Point2D },
+      cannon?: NonNullable<DragEndReleaseInfo['faceplateRelease']>
     ) => {
       const fromArmature = engine.getArmature();
-      if (durationMs <= 0 || (!burstConfig && !hasArmaturePoseDelta(fromArmature, targetArmature))) {
+      if (durationMs <= 0 || (!cannon && !burstConfig && !hasArmaturePoseDelta(fromArmature, targetArmature))) {
         cancelPoseTransition();
         if (targetPreset === 'tpose') {
           engine.resetToTPose({ preserveConstraints: true });
@@ -553,7 +552,9 @@ export default function App() {
           transition.processedSimSteps += 1;
           const stepIndex = transition.processedSimSteps;
           const stepProgress = stepIndex / transition.totalSimSteps;
-          const simArmature = transition.burst
+          const simArmature = cannon
+            ? faceCannonFrame(fromArmature, targetArmature, stepProgress, cannon)
+            : transition.burst
             ? evaluateBurstCorrectionFrame(
                 transition.from,
                 transition.to,
@@ -779,28 +780,9 @@ export default function App() {
       });
 
       if (releaseInfo?.faceplateRelease) {
-        const power = releaseInfo.faceplateRelease.power;
-        const reaction = power * power;
-        const recoilSide = releaseInfo.faceplateRelease.direction || 1;
-        const reactionAngles: Partial<Record<string, number>> = {
-          swivelR: 24 * reaction * recoilSide,
-          swivelL: -24 * reaction * recoilSide,
-          humerusR: 34 * reaction * recoilSide,
-          humerusL: -34 * reaction * recoilSide,
-          forearmR: 22 * reaction * recoilSide,
-          forearmL: -22 * reaction * recoilSide,
-        };
-        target = {
-          ...target,
-          joints: Object.fromEntries(
-            Object.entries(target.joints).map(([id, joint]) => [
-              id,
-              reactionAngles[id] === undefined
-                ? joint
-                : { ...joint, localAngle: joint.localAngle + reactionAngles[id] },
-            ])
-          ) as ArmatureState['joints'],
-        };
+        const shot = releaseInfo.faceplateRelease;
+        animateArmatureTo(target, 440 + 180 * shot.power, 'tpose', 'smooth', undefined, shot);
+        return;
       }
 
       if (releaseInfo?.laserRelease) {
@@ -810,20 +792,7 @@ export default function App() {
 
       // Snap back with the elastic pose transition only. The energy-burst
       // overlay causes a visible flash and is not part of the posing action.
-      animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, releaseInfo?.faceplateRelease ? null : 'tpose', 'elastic');
-      if (releaseInfo?.faceplateRelease) {
-        const canonicalTarget = createPosePreset('tpose', {
-          ...currentArmature,
-          rootX: DEFAULT_CANVAS_ORIGIN.x,
-          rootY: DEFAULT_CANVAS_ORIGIN.y,
-          isAnchorPinned: true,
-          hipToggleSign: 1,
-        });
-        settleTimer.current = window.setTimeout(
-          () => animateArmatureTo(canonicalTarget, 220, 'tpose', 'elastic'),
-          ELASTI_HOSE_TRANSITION_MS + 20
-        );
-      }
+      animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
     },
     [
       animateArmatureTo,
