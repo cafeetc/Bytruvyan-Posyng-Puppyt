@@ -1375,32 +1375,30 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           <rect x="818" y="540" width="12" height="82" rx="6" vectorEffect="non-scaling-stroke" />
           {showDorsalSpines && (
             <g data-dorsal-spine="skull-dorsal" pointerEvents="none">
-              {/* Dorsal skull triangle matching faceplate top corners (770, 488) and (878, 488) down to chin (824, 626) */}
+              {/* Back-of-cutout skull bones stay inside the skull silhouette. */}
               <polygon
                 data-dorsal-triangle="true"
-                points="770,488 878,488 824,626"
+                points="792,480 856,480 824,620"
                 fill={faceFill}
                 fillOpacity={0.08}
                 stroke={faceFill}
-                strokeWidth={1.5}
+                strokeWidth={3}
                 strokeDasharray="4 2"
                 vectorEffect="non-scaling-stroke"
               />
-              {/* Horizontal line on top of face triangle */}
-              <line x1="770" y1="488" x2="878" y2="488" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.88} vectorEffect="non-scaling-stroke" />
+              {/* Upper horizontal skull bone, inset from both corners. */}
+              <line x1="792" y1="480" x2="856" y2="480" stroke={faceFill} strokeWidth={3} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
               {/* Bones going up to the top line and convergent bone striation lines meeting at chin (824, 626) */}
-              <line x1="770" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-              <line x1="788" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-              <line x1="806" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.88} vectorEffect="non-scaling-stroke" />
-              <line x1="824" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.92} vectorEffect="non-scaling-stroke" />
-              <line x1="842" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.88} vectorEffect="non-scaling-stroke" />
-              <line x1="860" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-              <line x1="878" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
+              <line x1="792" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="808" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="824" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
+              <line x1="840" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="856" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
               {/* Horizontal bone arches */}
-              <line x1="780" y1="514" x2="868" y2="514" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
-              <line x1="792" y1="544" x2="856" y2="544" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
-              <line x1="804" y1="574" x2="844" y2="574" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
-              <line x1="814" y1="602" x2="834" y2="602" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
+              <line x1="796" y1="514" x2="852" y2="514" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
+              <line x1="804" y1="544" x2="844" y2="544" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
+              <line x1="812" y1="574" x2="836" y2="574" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
+              <line x1="818" y1="602" x2="830" y2="602" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
             </g>
           )}
         </g>
