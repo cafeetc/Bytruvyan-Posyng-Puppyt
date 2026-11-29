@@ -693,7 +693,8 @@ export default function App() {
             targetArmature,
             laserRelease.tipOrigin,
             laserRelease.dotAtRelease,
-            quantizedProgress
+            quantizedProgress,
+            laserRelease.side
           );
           engine.setArmature(frame.armature, null);
           const comp = computeArmature(frame.armature, DEFAULT_CANVAS_ORIGIN);

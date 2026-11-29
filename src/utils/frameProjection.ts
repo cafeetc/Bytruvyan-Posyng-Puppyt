@@ -636,7 +636,8 @@ export function computeFingerLaserReleaseFrame(
   toArmature: ArmatureState,
   tipOrigin: Point2D,
   dotAtRelease: Point2D,
-  progress: number
+  progress: number,
+  side: 'R' | 'L' = 'R'
 ): FingerLaserReleaseFrame {
   const p = clamp01(progress);
   const frameProgress = p * FINGER_LASER_TOTAL_FRAMES;
@@ -666,10 +667,18 @@ export function computeFingerLaserReleaseFrame(
     };
     const rippleAmp = Math.sin(u * Math.PI) * 16;
     const ripplePathD = computeTapeRipplePath(tipOrigin, beamEnd, rippleAmp, 3.5);
+    const recoil = Math.sin(u * Math.PI) * 7.5;
+    const recoilSign = side === 'R' ? 1 : -1;
+    const recoilJoints = { ...fromArmature.joints };
+    for (const id of (side === 'R' ? ['humerusR', 'forearmR'] : ['humerusL', 'forearmL']) as JointId[]) {
+      const joint = recoilJoints[id];
+      if (joint) recoilJoints[id] = { ...joint, localAngle: joint.localAngle + recoilSign * recoil };
+    }
+    const recoiledArmature = { ...fromArmature, joints: recoilJoints };
     return {
       // Keep the hand snapped at the release pose until the tape reaches the
       // fingertip. The body recoil belongs to the following inertia phase.
-      armature: fromArmature,
+      armature: recoiledArmature,
       beamActive: beamFraction > 0.01,
       beamStart: tipOrigin,
       beamEnd,
