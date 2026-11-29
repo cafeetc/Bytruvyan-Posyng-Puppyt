@@ -2081,6 +2081,16 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         const targetX = world.x + activeDrag.offsetX;
         const targetY = world.y + activeDrag.offsetY;
         const nextGoal = { x: targetX, y: targetY };
+
+        // The easing RAF is the single writer for thumb-lock poses. Pointer
+        // events can arrive between frames; writing a second pose here makes
+        // the armature alternate between the live pointer solve and the RAF's
+        // solve from the original pose, which presents as flicker.
+        if (thumbLockEaseFrameRef.current !== null) {
+          dragRef.current = { ...activeDrag, goalTarget: nextGoal };
+          return;
+        }
+
         const distFromEased = Math.hypot(
           nextGoal.x - activeDrag.easedTarget.x,
           nextGoal.y - activeDrag.easedTarget.y
