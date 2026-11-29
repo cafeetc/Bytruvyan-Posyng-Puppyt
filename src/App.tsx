@@ -1469,14 +1469,14 @@ export default function App() {
 
           <button
             type="button"
-            aria-pressed={constraints.showDorsalSpines ?? true}
+            aria-pressed={constraints.showDorsalSpines ?? false}
             data-testid="button-toggle-spines"
             onClick={() =>
-              handleUpdateRigSystems({ showDorsalSpines: !(constraints.showDorsalSpines ?? true) })
+              handleUpdateRigSystems({ showDorsalSpines: !(constraints.showDorsalSpines ?? false) })
             }
             title="Toggle digital cave art dorsal spines and skull triangle"
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              (constraints.showDorsalSpines ?? true)
+              (constraints.showDorsalSpines ?? false)
                 ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
             }`}
