@@ -2038,6 +2038,24 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             </g>
           );
         })()}
+        {!showDorsalSpines && (
+          <g data-front-hand-overlay="true" pointerEvents="none">
+            {(['R', 'L'] as const).map((side) => {
+              const handMatrix = svgMatrices[side === 'R' ? 'handR' : 'handL'];
+              const fingerMatrix = svgMatrices[side === 'R' ? 'fingerR' : 'fingerL'];
+              return (
+                <g key={side}>
+                  <g transform={toMatrixAttr(handMatrix)} fill={bodyFill} stroke={faceFill} strokeWidth={2.2}>
+                    <circle cx="1283" cy="688" r="10" vectorEffect="non-scaling-stroke" />
+                  </g>
+                  <g transform={toMatrixAttr(fingerMatrix)} fill={bodyFill} stroke={faceFill} strokeWidth={2.2}>
+                    <path d="M1280,688 C1284,680 1292,676 1305,677 L1392,681 L1405,688 L1392,695 L1305,699 C1292,700 1284,696 1280,688 Z" vectorEffect="non-scaling-stroke" />
+                  </g>
+                </g>
+              );
+            })}
+          </g>
+        )}
       </g>
     </g>
   );
