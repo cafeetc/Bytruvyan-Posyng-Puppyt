@@ -1518,7 +1518,6 @@ export default function App() {
 
   return (
     <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden">
-      {showChrome && <TaffyEngine readPose={readTaffyPose} />}
       {/* Top Control Bar — Hidden during initial intro, slides down when welcomed */}
       <header
         data-chrome-visible={showChrome ? 'true' : 'false'}
@@ -1530,6 +1529,7 @@ export default function App() {
         }`}
       >
         <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+          <TaffyEngine readPose={readTaffyPose} />
           <a
             href="#top"
             onClick={(e) => {

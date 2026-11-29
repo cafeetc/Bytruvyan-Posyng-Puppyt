@@ -23,7 +23,8 @@ const key = 'taffy-bugs-v1';
 type Finding = { target: string; reason: string; cycle: number; frame: number; cursor: number[]; start: ArmatureState; actual: ArmatureState };
 
 export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
-  const [running, setRunning] = useState(() => new URLSearchParams(location.search).has('taffy') || import.meta.env.VITE_TAFFY === '1');
+  const [running, setRunning] = useState(() => new URLSearchParams(location.search).get('taffy') === '1');
+  const [archiveError, setArchiveError] = useState(false);
   const [status, setStatus] = useState('');
   const [bugs, setBugs] = useState<Finding[]>(() => {
     try { const saved = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(saved) ? saved.slice(-48) : []; }
@@ -31,6 +32,7 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
   });
   useEffect(() => {
     if (!running) return;
+    const runId = crypto.randomUUID();
     let cycle = 0, frame = 0, timer = 0, held = false, moved = false;
     let x = 0, y = 0, dx = 0, dy = 0, cx = 0, cy = 0;
     let id = '', joint = '', kind = '', stalled = 0, stallDistance = 0;
@@ -50,7 +52,13 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     const issue = (reason: string, measurements?: Record<string, number>) => {
       if (reported.has(reason)) return;
       reported.add(reason);
-      const entry = { target: id, measurements, reason, cycle, frame, cursor: [cx, cy], start, actual: structuredClone(readPose()) };
+      const entry = { version: 1, time: new Date().toISOString(), runId, startCursor: [x, y], targetCursor: [x + dx, y + dy], previous, target: id, measurements, reason, cycle, frame, cursor: [cx, cy], start, actual: structuredClone(readPose()) };
+      if (import.meta.env.DEV) {
+        void fetch('/api/taffy/findings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry), keepalive: true }).then(response => {
+          if (!response.ok) setArchiveError(true);
+        }).catch(() => setArchiveError(true));
+      }
       setBugs(old => {
         if (old.some(b => b.target === entry.target && b.reason === reason)) return old;
         const next = [...old.slice(-47), entry];
@@ -137,8 +145,17 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 500);
   }
-  return <div className="fixed bottom-1 left-1 z-30 flex gap-2 bg-white/90 px-2 text-xs text-black">
-    <button aria-pressed={running} onClick={() => setRunning(!running)}>TAFFY ENGINE {running ? '· ' + status : '· off'}</button>
-    {bugs.length > 0 && <button onClick={download}>{bugs.length} findings ↓</button>}
-  </div>;
+  function selectMode(active: boolean) {
+    const url = new URL(location.href);
+    if (active) url.searchParams.set('taffy', '1');
+    else url.searchParams.delete('taffy');
+    history.replaceState(null, '', url);
+    setRunning(active);
+  }
+  return <nav aria-label="Studio mode" className="flex shrink-0 items-center gap-2 text-[11px]">
+    <button aria-pressed={!running} className="studio-control px-2 py-1" onClick={() => selectMode(false)}>Pose</button>
+    <button aria-pressed={running} className="studio-control px-2 py-1" title={running ? status : 'Run automated pose checks locally'} onClick={() => selectMode(true)}>TAFFY</button>
+    {bugs.length > 0 && <button onClick={download} title="Download recent findings">{bugs.length} findings ↓</button>}
+    {archiveError && <span role="alert">File write failed · download findings</span>}
+  </nav>;
 }
