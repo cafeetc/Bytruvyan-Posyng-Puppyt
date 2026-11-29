@@ -1561,7 +1561,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'pin_drag',
-          jointId,
+          jointId: jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
           offsetX: joint.x - world.x,
           offsetY: joint.y - world.y,
         });
@@ -1594,6 +1594,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         jointId === 'thumbTipL' ||
         jointId === 'thumbL'
       ) {
+        startCumulativeFKRotate(e, jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL');
+        return;
         const isRight = jointId === 'thumbTipR' || jointId === 'thumbR';
         const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
         const thumbRt = curArmature.joints[thumbId];
@@ -1601,7 +1603,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'thumb_lock',
-          jointId,
+          jointId: jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
           startArmature: curArmature,
           offsetX: joint.x - world.x,
           offsetY: joint.y - world.y,
@@ -1808,6 +1810,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         jointId === 'thumbL' ||
         jointId === 'thumbTipL'
       ) {
+        startCumulativeFKRotate(e, jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL');
+        return;
         const isRight = jointId === 'thumbR' || jointId === 'thumbTipR';
         const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
         const thumbRt = curArmature.joints[thumbId];
@@ -1816,7 +1820,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'thumb_lock',
-          jointId,
+          jointId: jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
           startArmature: curArmature,
           offsetX: joint.x - world.x,
           offsetY: joint.y - world.y,
