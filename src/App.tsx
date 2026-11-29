@@ -862,14 +862,27 @@ export default function App() {
     URL.revokeObjectURL(url);
   }, []);
 
+  const [jsonDraft, setJsonDraft] = useState<string | null>(null);
+  const [jsonNotice, setJsonNotice] = useState('');
+  const jsonField = useRef<HTMLTextAreaElement>(null);
+
+  function applyPoseText(text: string) {
+    const next = deserializePose(text);
+    for (const id of Object.keys(engine.getArmature().joints) as (keyof typeof next.joints)[]) {
+      if (!Number.isFinite(next.joints[id]?.localAngle)) throw new Error('Incomplete joint data');
+    }
+    cancelPoseTransition();
+    engine.setArmature(next, null);
+    commitPoseHistory();
+  }
+
   const handleImportPose = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     try {
-      const armature = deserializePose(await file.text());
-      engine.setArmature(armature, null);
-      commitPoseHistory();
+      applyPoseText(await file.text());
+      setJsonDraft(null);
     } catch {
       // Invalid or foreign files are rejected without disturbing the live pose.
     }
@@ -1474,6 +1487,7 @@ export default function App() {
   }, [introStage, planquetteName, handleSubmitPyrsonName]);
 
   const readTaffyPose = useCallback(() => engine.getArmature(), [engine]);
+  const liveJSON = useMemo(() => jsonDraft === null ? serializePose(pose.armature) : jsonDraft, [pose.armature, jsonDraft]);
   const dualLaserVisual: DualLaserVisualState | null =
     introStage === 'input_name' && showDualLaserCalibration
       ? {
@@ -1626,25 +1640,7 @@ export default function App() {
             <span>T-Pose</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
-            title="Export versioned Bitruvius JSON pose"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
-          >JSON</button>
-          <button
-            type="button"
-            onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
-            title="Export Lottie-compatible pose timeline"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
-          >Lottie</button>
-          <button
-            type="button"
-            onClick={() => poseFileInputRef.current?.click()}
-            title="Import a Bitruvius JSON pose"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
-          >Load</button>
-          <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
+
 
           <button
             type="button"
@@ -1675,7 +1671,7 @@ export default function App() {
             }`}
           >
             <HelpCircle className="w-3.5 h-3.5 text-[#6EE7B7]" />
-            <span>Help</span>
+            <span>Guide</span>
           </button>
         </div>
       </header>
@@ -1808,7 +1804,7 @@ export default function App() {
         {introStage === 'complete' && showQuickGuide && !showHelp && (
           <div
             data-testid="quick-help-banner"
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
+            className="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
           >
             <span className="font-vera text-[11.5px] text-[#F4EFF9] truncate">
               <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift bypasses limits
@@ -1830,6 +1826,50 @@ export default function App() {
             </button>
           </div>
         )}
+        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,96%)] flex flex-wrap items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
+          <label htmlFor="pose-json">JSON</label>
+          <textarea id="pose-json" ref={jsonField} rows={1} wrap="off" spellCheck={false}
+            className="min-w-20 flex-1 resize-none rounded-sm bg-[#302238] px-1 font-mono"
+            value={liveJSON}
+            onFocus={e => { setJsonDraft(e.currentTarget.value); e.currentTarget.select(); }}
+            onChange={e => { setJsonDraft(e.target.value); setJsonNotice(''); }}
+          />
+          <button onClick={async () => {
+            try { await navigator.clipboard.writeText(liveJSON); setJsonNotice('Copied'); }
+            catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Use Ctrl/Cmd+C'); }
+          }}>Copy</button>
+          <button onClick={async () => {
+            try { setJsonDraft(await navigator.clipboard.readText()); setJsonNotice('Ready to apply'); }
+            catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Paste into the field'); }
+          }}>Paste</button>
+          {jsonDraft !== null && <>
+            <button onClick={() => {
+              try { applyPoseText(jsonDraft); setJsonDraft(null); setJsonNotice('Applied'); }
+              catch { setJsonNotice('Invalid pose JSON'); }
+            }}>Apply</button>
+            <button onClick={() => { setJsonDraft(null); setJsonNotice(''); }}>Live</button>
+          </>}
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
+            title="Export versioned Bitruvius JSON pose"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Save</button>
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
+            title="Export Lottie-compatible pose timeline"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Lottie</button>
+          <button
+            type="button"
+            onClick={() => poseFileInputRef.current?.click()}
+            title="Import a Bitruvius JSON pose"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Load</button>
+          <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
+          <span role="status">{jsonNotice}</span>
+        </div>
       </main>
 
       {/* Bottom Coordinate & Camera Bar — Hidden during initial intro, slides in when welcomed */}
