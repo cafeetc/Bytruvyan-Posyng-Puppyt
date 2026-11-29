@@ -218,6 +218,7 @@ export default function App() {
   const fingerLaserAnimRef = useRef<number | null>(null);
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
   const historyRef = useRef<ArmatureState[]>([]);
+  const redoHistoryRef = useRef<ArmatureState[]>([]);
   const preservedPoseRef = useRef<ArmatureState | null>(null);
   const preservedReleaseRef = useRef<DragEndReleaseInfo | null>(null);
   const transitionRef = useRef<{
@@ -482,6 +483,7 @@ export default function App() {
       ? transitionRef.current.to
       : engine.getArmature();
     historyRef.current = [...historyRef.current.slice(-24), structuredClone(current)];
+    redoHistoryRef.current = [];
   }, [engine]);
 
   const animateArmatureTo = useCallback(
@@ -820,11 +822,29 @@ export default function App() {
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        const last = historyRef.current[historyRef.current.length - 1];
+        const isRedo = e.shiftKey;
+        const source = isRedo ? redoHistoryRef.current : historyRef.current;
+        const last = source[source.length - 1];
         if (last) {
           e.preventDefault();
-          historyRef.current = historyRef.current.slice(0, -1);
+          source.pop();
+          const current = engine.getArmature();
+          if (isRedo) {
+            historyRef.current = [...historyRef.current, structuredClone(current)];
+          } else {
+            redoHistoryRef.current = [...redoHistoryRef.current, structuredClone(current)];
+          }
           animateArmatureTo(last, DEFAULT_TOGGLE_TRANSITION_MS, null);
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        const next = redoHistoryRef.current.pop();
+        if (next) {
+          e.preventDefault();
+          const current = engine.getArmature();
+          historyRef.current = [...historyRef.current, structuredClone(current)];
+          animateArmatureTo(next, DEFAULT_TOGGLE_TRANSITION_MS, null);
         }
         return;
       }
