@@ -83,7 +83,7 @@ import {
   smoothstep01,
   stepSpotlightTransition,
 } from '../utils/introFraming';
-import { classifyPoseInteraction } from '../utils/interaction';
+import { classifyPoseInteraction, findNearestJointId } from '../utils/interaction';
 import {
   MEGAPYXL_PX,
   PAPER_HEIGHT,
@@ -3290,6 +3290,12 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             e.preventDefault();
             e.stopPropagation();
             beginPanDrag(e);
+            return;
+          }
+          if (e.button === 0 && e.target === e.currentTarget) {
+            const world = clientToRigWorld(e.clientX, e.clientY);
+            const nearestJointId = findNearestJointId(world, computedJointsRef.current);
+            if (nearestJointId) onSelectJoint(nearestJointId);
           }
         }}
         onPointerDown={handlePointerDownStage}
