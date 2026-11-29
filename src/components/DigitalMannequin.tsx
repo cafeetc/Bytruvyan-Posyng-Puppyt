@@ -1339,6 +1339,24 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       </g>
 
+      {/* In Front mode the cardboard torso sits above the shoulder, spine, and
+          swivel bones. Back mode leaves those bone layers visible. */}
+      {!showDorsalSpines && (
+        <g
+          transform={toMatrixAttr(svgMatrices.lumbar)}
+          fill={bodyFill}
+          stroke={segStroke('lumbar')}
+          strokeWidth={segStrokeWidth('lumbar')}
+          {...bindSegment('lumbar')}
+        >
+          <path
+            data-shape-id="front-torso-overlay"
+            d="M824,652 L844,654 C880,664 912,700 916,760 C919,800 905,860 880,910 C858,945 840,968 824,968 C808,968 790,945 768,910 C743,860 729,800 732,760 C736,700 768,664 804,654 Z"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      )}
+
       {/* Neck & Head Stack */}
       <g>
         <g
