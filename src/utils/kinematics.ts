@@ -3946,7 +3946,9 @@ export function solveGroundedLoinAdjustment(
       baseNeckAngle: hipAdjustedState.joints.neck.localAngle,
       startPelvisX: before.pelvis.x,
       startPelvisY: before.pelvis.y,
-      torsoCompensation: 0.75,
+      // Keep grounded loin adjustments responsive without over-tensioning the
+      // lumbar/torso chain when the hips compensate around planted feet.
+      torsoCompensation: 0.45,
     }
   );
 }
