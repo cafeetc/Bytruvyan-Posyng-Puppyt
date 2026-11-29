@@ -15,8 +15,10 @@ function getTPoseBaseline(): ArmatureState {
   return cachedTPoseBaseline;
 }
 
-export const SIM_FPS = 60;
-export const PROJECT_FPS = 12;
+// The stage presents at 24 FPS. Keep the simulation at an even 2x cadence so
+// every projected frame contains exactly two simulation steps.
+export const SIM_FPS = 48;
+export const PROJECT_FPS = 24;
 export const SIM_FRAME_MS = 1000 / SIM_FPS;
 export const PROJECT_FRAME_MS = 1000 / PROJECT_FPS;
 export const SIM_FRAMES_PER_PROJECTED = SIM_FPS / PROJECT_FPS; // 5
