@@ -138,8 +138,13 @@ export default function App() {
   const [isPoseTransitioning, setIsPoseTransitioning] = useState(false);
 
   const [initialAutostart] = useState(() =>
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('autostart') === '1'
+    typeof window === 'undefined' ||
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      // The poser opens directly into the canonical T-pose. The cinematic
+      // intro remains available for review with ?intro=1.
+      return params.get('intro') !== '1' || params.get('autostart') === '1';
+    })()
   );
   const [introStage, setIntroStage] = useState<IntroStage>(() =>
     initialAutostart ? 'complete' : 'faceplate_zoom'
