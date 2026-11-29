@@ -1156,11 +1156,13 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       rem <= 0.4
         ? active.goalTarget
         : { x: active.easedTarget.x + dx * alpha, y: active.easedTarget.y + dy * alpha };
+    const previousArmature = armatureRef.current;
+    const previousFeet = computeArmature(previousArmature, originOffset);
 
     const interpFrames =
       rem > 0.4
         ? interpolateThumbLockSequence(
-            active.startArmature,
+            previousArmature,
             active.jointId,
             active.easedTarget,
             nextTarget,
@@ -1169,7 +1171,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           )
         : [
             solveThumbLockIK(
-              active.startArmature,
+              previousArmature,
               active.jointId,
               nextTarget.x,
               nextTarget.y,
@@ -1178,7 +1180,26 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             ),
           ];
 
-    const finalArmature = interpFrames[interpFrames.length - 1];
+    const rawThumbArmature = interpFrames[interpFrames.length - 1];
+    const finalArmature = solveChainedPinConstraints(
+      {
+        ...rawThumbArmature,
+        pinnedTargets: {
+          ...(rawThumbArmature.pinnedTargets ?? {}),
+          footR: { x: previousFeet.footR.x, y: previousFeet.footR.y },
+          footL: { x: previousFeet.footL.x, y: previousFeet.footL.y },
+          toeR: { x: previousFeet.toeR.x, y: previousFeet.toeR.y },
+          toeL: { x: previousFeet.toeL.x, y: previousFeet.toeL.y },
+          [active.jointId]: { x: nextTarget.x, y: nextTarget.y },
+        },
+      },
+      originOffset,
+      {
+        priorityJointId: active.jointId,
+        solver: rigSystems.solver,
+        constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+      }
+    );
     dragRef.current = {
       ...active,
       easedTarget: nextTarget,
@@ -2118,7 +2139,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           { bypassLimits, steps: 2, offhandProgress, groundY: activeGroundY }
         );
         const rawThumbArmature = interpFrames[interpFrames.length - 1];
-        const startFeet = computeArmature(activeDrag.startArmature, originOffset);
+        const previousFeet = computeArmature(armatureRef.current, originOffset);
         const originalPins = rawThumbArmature.pinnedTargets;
         const groundedThumbArmature = solveChainedPinConstraints(
           {
@@ -2128,10 +2149,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               // Lock both endpoints of each visible foot segment. The pin
               // solver targets joint origins, so the ankle/foot and toe
               // origins together prevent the whole foot from sliding.
-              footR: { x: startFeet.footR.x, y: startFeet.footR.y },
-              footL: { x: startFeet.footL.x, y: startFeet.footL.y },
-              toeR: { x: startFeet.toeR.x, y: startFeet.toeR.y },
-              toeL: { x: startFeet.toeL.x, y: startFeet.toeL.y },
+              footR: { x: previousFeet.footR.x, y: previousFeet.footR.y },
+              footL: { x: previousFeet.footL.x, y: previousFeet.footL.y },
+              toeR: { x: previousFeet.toeR.x, y: previousFeet.toeR.y },
+              toeL: { x: previousFeet.toeL.x, y: previousFeet.toeL.y },
               [activeDrag.jointId]: { x: nextEased.x, y: nextEased.y },
             },
           },
