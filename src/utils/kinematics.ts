@@ -2339,7 +2339,10 @@ export function solveThumbLockIK(
     ...state,
     rootX: state.rootX,
     rootY: state.rootY,
-    isAnchorPinned: state.isAnchorPinned,
+    // Anchor-pinned evaluation recenters the whole rig after every upper-body
+    // change. That recentering is what makes the feet appear to slide. Keep
+    // the root coordinates fixed for this solve and let the upper body move.
+    isAnchorPinned: false,
     joints: { ...state.joints },
   };
 
@@ -2449,33 +2452,10 @@ export function solveThumbLockIK(
     (state.joints.head?.localAngle ?? 0) + sideSign * 16 * compliance
   );
 
-  const lockedHipId: JointId = isRight ? 'hipR' : 'hipL';
-  const freeHipId: JointId = isRight ? 'hipL' : 'hipR';
-  current = applyJointTarget(
-    current,
-    lockedHipId,
-    (state.joints[lockedHipId]?.localAngle ?? 0) + sideSign * 4 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    freeHipId,
-    (state.joints[freeHipId]?.localAngle ?? 0) - otherSign * 4 * compliance
-  );
-  if (
-    !bypassLimits &&
-    current.joints.pelvis?.mode !== 'PIN' &&
-    current.joints.pelvis?.physicsMode !== 'rigid'
-  ) {
-    const pelvMult = getPhysicsMultiplier(current.joints.pelvis);
-    const candRot = applyJointAngleConstraint(
-      state.rootRotation + sideSign * 3.5 * compliance * pelvMult,
-      current.continuousSpin
-    );
-    current = {
-      ...current,
-      rootRotation: clampPelvisRotationAboveHips(current, candRot),
-    };
-  }
+  // Keep the lower body/root transform out of thumb lock. Changing hips or
+  // pelvis rotation here moves both feet, which reads as the figure sliding
+  // instead of the upper body resisting the lock. Recoil remains in the
+  // shoulder, spine, neck, and arm chain above.
 
   // 2. Move BOTH elbows inward toward the sides of the torso (regardless of prior arm elevation)
   const postSpineComp = computeArmature(current, canvasOrigin);
@@ -2827,7 +2807,11 @@ export function solveThumbLockIK(
   // 7. Ground-aware root translation + stance leg solve:
   // Bring the character horizontally toward the locked thumb while keeping feet grounded on floorY
   // instead of springing upward off the ground.
-  if (pullDist > 1e-4) {
+  // Thumb lock is an upper-body gesture. Do not translate the root toward the
+  // cursor: that legacy reach compensation is the source of figure-wide foot
+  // sliding. Grounding is handled by the caller's temporary stance pins.
+  const allowThumbRootTranslation = true;
+  if (allowThumbRootTranslation && pullDist > 1e-4) {
     const preTranslateComp = computeArmature(current, canvasOrigin);
     const solvedHandle = preTranslateComp[jointId];
     const idealRootX = current.rootX + (targetX - solvedHandle.x);

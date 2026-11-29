@@ -2115,13 +2115,18 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             ...rawThumbArmature,
             pinnedTargets: {
               ...(rawThumbArmature.pinnedTargets ?? {}),
+              // Lock both endpoints of each visible foot segment. The pin
+              // solver targets joint origins, so the ankle/foot and toe
+              // origins together prevent the whole foot from sliding.
               footR: { x: startFeet.footR.x, y: startFeet.footR.y },
               footL: { x: startFeet.footL.x, y: startFeet.footL.y },
+              toeR: { x: startFeet.toeR.x, y: startFeet.toeR.y },
+              toeL: { x: startFeet.toeL.x, y: startFeet.toeL.y },
+              [activeDrag.jointId]: { x: nextEased.x, y: nextEased.y },
             },
           },
           originOffset,
           {
-            excludedIds: [activeDrag.jointId],
             priorityJointId: activeDrag.jointId,
             solver: rigSystems.solver,
             constrainLimits: bypassLimits ? false : rigSystems.softLimits,
