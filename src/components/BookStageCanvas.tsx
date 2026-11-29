@@ -3808,6 +3808,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             recoilFrame={recoilFrame}
             isPanning={dragState?.type === 'pan'}
             isMotionActive={isMotionActive}
+            isPosing={Boolean(dragState) || isPoseTransitioning}
             suppressHeavyFilter={suppressHeavyFilter}
             poseEnergy={currentPoseEnergy.normalized}
             poseEnergyCentroid={currentPoseEnergy.centroid}

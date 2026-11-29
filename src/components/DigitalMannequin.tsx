@@ -34,6 +34,7 @@ interface DigitalMannequinProps {
   darkMode: boolean;
   isPanning: boolean;
   isMotionActive?: boolean;
+  isPosing?: boolean;
   suppressHeavyFilter?: boolean;
   poseEnergy?: number;
   poseEnergyCentroid?: Point2D;
@@ -114,6 +115,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   darkMode,
   isPanning,
   isMotionActive = false,
+  isPosing = false,
   suppressHeavyFilter = false,
   poseEnergy = 0,
   poseEnergyCentroid,
@@ -609,6 +611,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         data-ink-bleed-body="true"
         data-show-spines={showDorsalSpines ? 'true' : 'false'}
         data-recoil-frame={recoilFrame > 0 ? String(recoilFrame) : undefined}
+        data-is-posing={isPosing ? 'true' : 'false'}
         data-has-fireball={hasFireball ? 'true' : undefined}
         filter={isMotionActive || suppressHeavyFilter ? undefined : 'url(#bitruvius-ink-bleed)'}
         opacity={inkOpacity}
