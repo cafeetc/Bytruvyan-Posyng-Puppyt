@@ -1529,7 +1529,6 @@ export default function App() {
         }`}
       >
         <div className="flex items-center gap-2.5 shrink-0 min-w-0">
-          <TaffyEngine readPose={readTaffyPose} />
           <a
             href="#top"
             onClick={(e) => {
@@ -1869,6 +1868,7 @@ export default function App() {
           >Load</button>
           <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
           <span role="status">{jsonNotice}</span>
+          <TaffyEngine readPose={readTaffyPose} />
         </div>
       </main>
 

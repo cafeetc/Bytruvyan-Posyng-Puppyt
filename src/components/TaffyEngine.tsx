@@ -198,10 +198,10 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     history.replaceState(null, '', url);
     setRunning(active);
   }
-  return <nav aria-label="Studio mode" className="flex shrink-0 items-center gap-2 text-[11px]">
-    <button aria-pressed={!running} className="studio-control px-2 py-1" onClick={() => selectMode(false)}>Pose</button>
-    <button aria-pressed={running} className="studio-control px-2 py-1" title={running ? status : 'Run automated pose checks locally'} onClick={() => selectMode(true)}>TAFFY</button>
+  return <nav aria-label="Studio mode" className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
     {bugs.length > 0 && <button onClick={download} title="Download recent findings">{bugs.length} findings ↓</button>}
     {archiveError && <span role="alert">File write failed · download findings</span>}
+    <button aria-pressed={!running} className="studio-control px-2 py-1" onClick={() => selectMode(false)}>Pose</button>
+    <button aria-pressed={running} className="studio-control px-2 py-1" title={running ? status : 'Run automated pose checks locally'} onClick={() => selectMode(true)}>TAFFY</button>
   </nav>;
 }
