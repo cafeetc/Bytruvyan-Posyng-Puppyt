@@ -1228,7 +1228,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       });
     }
 
-    if (rem > 0.4 || nextOffhandSimStep < THUMB_LOCK_OFFHAND_SIM_TOTAL) {
+    // Keep the dedicated stream alive for the entire drag. The cursor can
+    // move again after the thumb reaches a settled target; stopping the RAF
+    // at that moment leaves the hand paused on its last pose.
+    if (dragRef.current?.type === 'thumb_lock') {
       thumbLockEaseFrameRef.current = window.requestAnimationFrame(stepThumbLockEaseFrame);
     }
   }, [
