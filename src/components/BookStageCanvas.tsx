@@ -3253,8 +3253,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const activeLaserSide: 'R' | 'L' | 'both' | null =
     dragState?.type === 'finger_laser' && dragState.pinnedBoundaryWorld !== null
       ? dragState.side
-      : fingerLaserVisual?.active
-      ? fingerLaserVisual.side
       : forceActiveLaserSide
       ? forceActiveLaserSide
       : dualLaserVisual
