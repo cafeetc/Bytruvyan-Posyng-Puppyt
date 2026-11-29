@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Anchor,
   HelpCircle,
@@ -84,6 +84,7 @@ import {
   computeSymmetricalFitZoom,
   formatSignedNum,
 } from './utils/proportions';
+import { deserializePose, serializeLottiePose, serializePose } from './utils/poseSerialization';
 
 const INITIAL_PAGE: PageId = 'page-22';
 
@@ -216,6 +217,7 @@ export default function App() {
   const [fingerLaserVisual, setFingerLaserVisual] = useState<FingerLaserVisualState | null>(null);
   const [recoilFrame, setRecoilFrame] = useState(0);
   const [showDualLaserCalibration, setShowDualLaserCalibration] = useState(false);
+  const poseFileInputRef = useRef<HTMLInputElement | null>(null);
   const fingerLaserAnimRef = useRef<number | null>(null);
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
   const historyRef = useRef<ArmatureState[]>([]);
@@ -845,6 +847,28 @@ export default function App() {
     },
     [engine]
   );
+
+  const downloadText = useCallback((name: string, text: string, type = 'application/json') => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleImportPose = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const armature = deserializePose(await file.text());
+      engine.setArmature(armature, null);
+      commitPoseHistory();
+    } catch {
+      // Invalid or foreign files are rejected without disturbing the live pose.
+    }
+  }, [commitPoseHistory, engine]);
 
   const handleCycleSolver = useCallback(() => {
     const current = engine.getConstraints().solver;
@@ -1586,6 +1610,26 @@ export default function App() {
             <RotateCcw className="w-3.5 h-3.5" />
             <span>T-Pose</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
+            title="Export versioned Bitruvius JSON pose"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >JSON</button>
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
+            title="Export Lottie-compatible pose timeline"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Lottie</button>
+          <button
+            type="button"
+            onClick={() => poseFileInputRef.current?.click()}
+            title="Import a Bitruvius JSON pose"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Load</button>
+          <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
 
           <button
             type="button"

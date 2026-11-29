@@ -32,3 +32,19 @@ export function deserializePose(input: string): ArmatureState {
   }
   return structuredClone(save.armature);
 }
+
+export function serializeLottiePose(armature: ArmatureState): string {
+  const keyframes = Object.fromEntries(
+    Object.entries(armature.joints).map(([id, joint]) => [id, [joint.localAngle, joint.localAngle]])
+  );
+  return JSON.stringify({
+    v: '5.7.0',
+    fr: 24,
+    ip: 0,
+    op: 2,
+    nm: 'Bitruvius Pose',
+    meta: { source: POSE_SAVE_FORMAT, version: POSE_SAVE_VERSION },
+    armature: { rootX: armature.rootX, rootY: armature.rootY, rootRotation: armature.rootRotation },
+    joints: keyframes,
+  }, null, 2);
+}
