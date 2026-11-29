@@ -1586,7 +1586,12 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         return;
       }
       e.stopPropagation();
-      onSelectJoint(jointId);
+      const isLaserFinger =
+        jointId === 'fingerR' ||
+        jointId === 'fingerL' ||
+        jointId === 'fingerTipR' ||
+        jointId === 'fingerTipL';
+      if (!isLaserFinger) onSelectJoint(jointId);
       const curArmature = armatureRef.current;
       const joint = computedJointsRef.current[jointId];
       const spec = JOINT_SPEC_MAP[jointId];
