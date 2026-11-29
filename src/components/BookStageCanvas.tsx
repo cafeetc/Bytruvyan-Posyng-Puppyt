@@ -2489,6 +2489,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           dragRef.current = null;
           setActiveDrag(null);
           setActivePlusWorld(null);
+          // Do not let the pointer-move batch from the just-ended drag land
+          // after the recoil animation and restore the pre-recoil pose.
+          flushUpdates();
           onPlanquetteDragChange?.({ isDragging: false, source: null });
           onDragEnd?.({
             armature: resolvedArmature,
