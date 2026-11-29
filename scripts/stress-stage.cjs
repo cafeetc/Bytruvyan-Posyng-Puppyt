@@ -4,7 +4,10 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.POSE_PLAYWRIGHT || 'playwright-core');
 
 async function main() {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.USE_CHROME_CHANNEL ? { channel: 'chrome' } : {}),
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];

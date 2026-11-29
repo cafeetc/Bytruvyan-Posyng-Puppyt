@@ -193,6 +193,29 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   const getSpineFill = () => (hoveredJointId === 'lumbar' || hoveredJointId === 'thorax' ? faceFill : darkGreenFill);
   const getHipFill = (id: JointId) => (hoveredJointId === id ? faceFill : darkGreenFill);
 
+  const [isTorsoHovered, setIsTorsoHovered] = useState(false);
+  const [isWaistHovered, setIsWaistHovered] = useState(false);
+  const isTorsoRevealed = isTorsoHovered || Boolean(isPosing);
+
+  const thumbStrainR = computedJoints.thumbR.thumbLockStrainRatio ?? 0;
+  const thumbStrainL = computedJoints.thumbL.thumbLockStrainRatio ?? 0;
+  const thumbFillR =
+    thumbStrainR > 0
+      ? blendHexColors(thumbBaseHex, strainRed, Math.min(1, thumbStrainR * 0.92))
+      : thumbBaseHex;
+  const thumbFillL =
+    thumbStrainL > 0
+      ? blendHexColors(thumbBaseHex, strainRed, Math.min(1, thumbStrainL * 0.92))
+      : thumbBaseHex;
+  const armFillR =
+    thumbStrainR > 0.08
+      ? blendHexColors(darkMode ? DARK_MODE_BONE_GREEN : '#3E1C4C', strainRed, Math.min(0.8, thumbStrainR * 0.72))
+      : bodyFill;
+  const armFillL =
+    thumbStrainL > 0.08
+      ? blendHexColors(darkMode ? DARK_MODE_BONE_GREEN : '#3E1C4C', strainRed, Math.min(0.8, thumbStrainL * 0.72))
+      : bodyFill;
+
   const svgMatrices = useMemo(() => {
     const m = (id: JointId, mirrorX = false) =>
       computeSvgBoneMatrix(computedJoints[id].boneMatrix, mirrorX);
@@ -1024,7 +1047,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.humerusR)}
-          fill={bodyFill}
+          fill={armFillR}
           stroke={segStroke('humerusR')}
           strokeWidth={segStrokeWidth('humerusR')}
           {...bindSegment('humerusR')}
@@ -1071,7 +1094,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.forearmR)}
-          fill={bodyFill}
+          fill={armFillR}
           stroke={segStroke('forearmR')}
           strokeWidth={segStrokeWidth('forearmR')}
           {...bindSegment('forearmR')}
@@ -1155,7 +1178,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.thumbR)}
-          fill={thumbBaseHex}
+          fill={thumbFillR}
           stroke={segStroke('thumbR')}
           strokeWidth={segStrokeWidth('thumbR')}
           {...bindSegment('thumbR')}
@@ -1223,7 +1246,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.humerusL)}
-          fill={bodyFill}
+          fill={armFillL}
           stroke={segStroke('humerusL')}
           strokeWidth={segStrokeWidth('humerusL')}
           {...bindSegment('humerusL')}
@@ -1270,7 +1293,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.forearmL)}
-          fill={bodyFill}
+          fill={armFillL}
           stroke={segStroke('forearmL')}
           strokeWidth={segStrokeWidth('forearmL')}
           {...bindSegment('forearmL')}
@@ -1354,7 +1377,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.thumbL)}
-          fill={thumbBaseHex}
+          fill={thumbFillL}
           stroke={segStroke('thumbL')}
           strokeWidth={segStrokeWidth('thumbL')}
           {...bindSegment('thumbL')}
