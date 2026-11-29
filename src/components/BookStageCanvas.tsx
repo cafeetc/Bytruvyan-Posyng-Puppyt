@@ -1711,7 +1711,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           type: 'finger_laser',
           side,
           tipId,
-          startArmature: curArmature,
+          // The click already aims the finger. Use that committed pose as
+          // the drag baseline so the first move cannot replay a stale frame.
+          startArmature: aimedArmature,
           laserDotWorld: gate.secondaryCursor ?? world,
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
