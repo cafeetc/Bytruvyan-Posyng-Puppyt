@@ -104,6 +104,9 @@ export interface FingerLaserVisualState {
   beamStart: Point2D;
   beamEnd: Point2D;
   dotOpacity: number;
+  ripplePathD?: string;
+  rippleAmp?: number;
+  phase?: 'retracting' | 'inertia' | 'settled';
 }
 
 export interface DualLaserVisualState {
@@ -4003,6 +4006,18 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 data-finger-laser-side={beam.side}
                 pointerEvents="none"
               >
+                {fingerLaserVisual?.ripplePathD && fingerLaserVisual.side === beam.side && (
+                  <path
+                    data-finger-laser-recoil="true"
+                    d={fingerLaserVisual.ripplePathD}
+                    fill="none"
+                    stroke="#BBF7D0"
+                    strokeOpacity={fingerLaserVisual.phase === 'retracting' ? 0.9 : 0.45}
+                    strokeWidth={Math.max(2, (fingerLaserVisual.rippleAmp ?? 0) * 0.16)}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
                 <line
                   data-finger-laser-beam="true"
                   x1={beam.start.x}

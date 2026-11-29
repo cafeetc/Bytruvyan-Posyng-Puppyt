@@ -696,6 +696,9 @@ export default function App() {
             beamStart: { x: liveTip.x, y: liveTip.y },
             beamEnd: frame.beamEnd,
             dotOpacity: frame.dotOpacity,
+            ripplePathD: frame.ripplePathD,
+            rippleAmp: frame.rippleAmp,
+            phase: frame.phase,
           });
           setTransitionTelemetry({
             simFrame: (discreteIdx + 1) * SIM_FRAMES_PER_PROJECTED,
