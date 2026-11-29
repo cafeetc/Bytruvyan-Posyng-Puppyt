@@ -175,8 +175,10 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   const activeAccent = greenGlow;
   const darkGreenFill = darkMode ? '#064E3B' : '#143828';
   const strainRed = darkMode ? DARK_MODE_COOL_CRIMSON : REPO_STRAIN_CRIMSON;
-  const thumbStrainR = computedJoints.thumbR.thumbLockStrainRatio ?? 0;
-  const thumbStrainL = computedJoints.thumbL.thumbLockStrainRatio ?? 0;
+  // Bilateral thumb-lock tension is disabled; regular thumb FK rotation must
+  // never inherit its red strain or pressure visuals.
+  const thumbStrainR = 0;
+  const thumbStrainL = 0;
   const thumbBaseHex = darkMode ? DARK_MODE_BONE_GREEN : '#4A2259';
   const thumbFillR =
     thumbStrainR > 0
@@ -1036,7 +1038,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               <line x1="1085" y1="678" x2="1085" y2="698" stroke={faceFill} strokeWidth={2.4} strokeOpacity={0.92} vectorEffect="non-scaling-stroke" />
             </g>
           )}
-          {(activeLaserSide === 'R' || activeLaserSide === 'both') && (
+          {false && (activeLaserSide === 'R' || activeLaserSide === 'both') && (
             <g data-shoulder-spool-wheel="true" pointerEvents="none">
               <circle
                 cx="923"
@@ -1216,7 +1218,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               <line x1="1085" y1="678" x2="1085" y2="698" stroke={faceFill} strokeWidth={2.4} strokeOpacity={0.92} vectorEffect="non-scaling-stroke" />
             </g>
           )}
-          {(activeLaserSide === 'L' || activeLaserSide === 'both') && (
+          {false && (activeLaserSide === 'L' || activeLaserSide === 'both') && (
             <g data-shoulder-spool-wheel="true" pointerEvents="none">
               <circle
                 cx="923"
@@ -1598,9 +1600,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               ? (joint.shoulderSwivelPressureRatio ?? 0)
               : 0;
           const thumbLockStrainRatio =
-            handle.id === 'thumbTipR' || handle.id === 'thumbTipL'
-              ? (joint.thumbLockStrainRatio ?? 0)
-              : 0;
+            0;
           const neckTensionMix =
             neckCollarPressureRatio > 0
               ? Math.min(1, Math.pow(neckCollarPressureRatio, 0.72))
