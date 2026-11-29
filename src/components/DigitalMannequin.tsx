@@ -1360,6 +1360,22 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       )}
 
+      {!showDorsalSpines && (
+        <g
+          data-front-clavicle-layer="true"
+          transform={toMatrixAttr(svgMatrices.thorax)}
+          fill="none"
+          stroke={faceFill}
+          strokeOpacity={0.55}
+          strokeWidth={3}
+          pointerEvents="none"
+          vectorEffect="non-scaling-stroke"
+        >
+          <path d="M824,683 C850,681 878,683 923,688" />
+          <path d="M824,683 C798,681 770,683 725,688" />
+        </g>
+      )}
+
       {/* Neck & Head Stack */}
       <g>
         <g
