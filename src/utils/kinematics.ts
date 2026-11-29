@@ -2214,10 +2214,10 @@ export function solveFingerLaserPointIK(
   const uy = distFromShoulder > 1e-4 ? dy / distFromShoulder : 0;
 
   // Keep a poised, natural pointing extension along the ray toward the laser dot
-  const desiredWristDist = Math.max(
-    armSpanPx * 0.42,
-    Math.min(armSpanPx * 0.88, Math.max(0, distFromShoulder - handSpanPx) * 0.88)
-  );
+  // Keep the arm at its existing extension while the fingertip tracks the
+  // cursor. The fingertip remains the aiming endpoint; the wrist must not
+  // contract toward the shoulder as soon as the fingertip is activated.
+  const desiredWristDist = armSpanPx * 0.88;
   const wristTargetX = shoulder.x + ux * desiredWristDist;
   const wristTargetY = shoulder.y + uy * desiredWristDist;
 
