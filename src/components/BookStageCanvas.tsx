@@ -1641,9 +1641,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         jointId === 'thumbTipL' ||
         jointId === 'thumbL'
       ) {
-        if (jointId === 'thumbR' || jointId === 'thumbL') {
-          startThumbRotation(e, jointId);
-        }
+        startThumbRotation(e, jointId === 'thumbR' || jointId === 'thumbTipR' ? 'thumbR' : 'thumbL');
         return;
         const isRight = jointId === 'thumbTipR' || jointId === 'thumbR';
         const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
@@ -1859,9 +1857,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         jointId === 'thumbL' ||
         jointId === 'thumbTipL'
       ) {
-        if (jointId === 'thumbR' || jointId === 'thumbL') {
-          startThumbRotation(e, jointId);
-        }
+        startThumbRotation(e, jointId === 'thumbR' || jointId === 'thumbTipR' ? 'thumbR' : 'thumbL');
         return;
         const isRight = jointId === 'thumbR' || jointId === 'thumbTipR';
         const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';

@@ -1705,6 +1705,7 @@ export function solveFaceplateLookIK(
   const rawPitchDelta = shortestAngleDelta(-90, desiredCrownWorldDeg);
   const maxTotalPitch = bypassLimits ? 82 : 48;
   const pitchDelta = Math.max(-maxTotalPitch, Math.min(maxTotalPitch, rawPitchDelta));
+  const charge = Math.min(1, dist / 420);
 
   const pitchShares: ReadonlyArray<{ id: JointId; ratio: number }> = [
     { id: 'head', ratio: 0.55 },
@@ -1735,6 +1736,41 @@ export function solveFaceplateLookIK(
     ...current,
     joints: nextJoints,
   };
+
+  // Charging reaction: the gaze pull recruits the shoulder girdle, arms, and
+  // stance legs in small, bounded amounts while the faceplate remains the
+  // primary IK target. This keeps the response readable without translating
+  // the root or breaking the planted-foot path.
+  const chargeDeltas: ReadonlyArray<{ id: JointId; delta: number }> = [
+    { id: 'swivelR', delta: 4 * charge },
+    { id: 'swivelL', delta: -4 * charge },
+    { id: 'braceR', delta: -5 * charge },
+    { id: 'braceL', delta: 5 * charge },
+    { id: 'humerusR', delta: -5 * charge },
+    { id: 'humerusL', delta: 5 * charge },
+    { id: 'forearmR', delta: 3 * charge },
+    { id: 'forearmL', delta: -3 * charge },
+    { id: 'hipR', delta: 2 * charge },
+    { id: 'hipL', delta: -2 * charge },
+    { id: 'femurR', delta: -1.5 * charge },
+    { id: 'femurL', delta: 1.5 * charge },
+  ];
+  const chargedJoints = { ...current.joints };
+  for (const { id, delta } of chargeDeltas) {
+    const runtime = chargedJoints[id];
+    const spec = JOINT_SPEC_MAP[id];
+    if (!runtime || !spec || runtime.mode === 'PIN' || runtime.physicsMode === 'rigid') continue;
+    const candidate = applyJointAngleConstraint(
+      state.joints[id].localAngle + delta,
+      current.continuousSpin
+    );
+    const limits = spec.limits ?? [-180, 180];
+    chargedJoints[id] = {
+      ...runtime,
+      localAngle: bypassLimits ? candidate : Math.max(limits[0], Math.min(limits[1], candidate)),
+    };
+  }
+  current = { ...current, joints: chargedJoints };
 
   // Keep the faceplate seated within the turned head rather than slinging it like a detached eye.
   // Horizontal yaw shifts smoothly within +-15 SVG units; vertical gaze shifts subtly within +-7.
