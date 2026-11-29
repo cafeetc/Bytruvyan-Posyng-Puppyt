@@ -176,6 +176,7 @@ export interface ComputedJoint {
   shoulderSwivelPressureRatio?: number;
   loinStretchRatio?: number;
   armReverseFactor?: number;
+  thumbLockStrainRatio?: number;
 }
 
 export interface RigHierarchyAuditReport {
