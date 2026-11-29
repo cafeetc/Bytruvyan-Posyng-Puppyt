@@ -83,6 +83,7 @@ import {
   smoothstep01,
   stepSpotlightTransition,
 } from '../utils/introFraming';
+import { classifyPoseInteraction } from '../utils/interaction';
 import {
   MEGAPYXL_PX,
   PAPER_HEIGHT,
@@ -1485,6 +1486,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
   const handlePointerDownJoint = useCallback(
     (e: React.PointerEvent<SVGGElement>, jointId: JointId) => {
+      const interactionMode = classifyPoseInteraction(e.shiftKey);
       shiftPressedRef.current = e.shiftKey;
       if (jointId === 'lip') {
         beginFaceplateLookDrag(e);
@@ -1497,6 +1499,23 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       const spec = JOINT_SPEC_MAP[jointId];
       const world = clientToRigWorld(e.clientX, e.clientY);
       const screen = clientToScreenLocal(e.clientX, e.clientY);
+
+      // Modifier intent is resolved once at drag start. Shift selects FK;
+      // ordinary left-drag selects IK, independent of the joint's stored mode.
+      if (interactionMode === 'fk') {
+        let targetId: JointId = jointId;
+        if (spec.isTip || spec.locked) {
+          let cur: JointId | null = spec.parentId;
+          while (cur && JOINT_SPEC_MAP[cur]?.locked) {
+            cur = JOINT_SPEC_MAP[cur].parentId;
+          }
+          if (cur) targetId = cur;
+        }
+        const targetRt = curArmature.joints[targetId];
+        if (!targetRt || targetRt.mode === 'PIN' || targetRt.physicsMode === 'rigid') return;
+        startCumulativeFKRotate(e, targetId);
+        return;
+      }
       if (curArmature.pinnedTargets?.[jointId]) {
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
