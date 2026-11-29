@@ -1700,6 +1700,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           world,
           null
         );
+        // Laser activation is a deliberate inside-to-outside gesture. An
+        // outside click must not arm the laser immediately.
+        if (gate.isPinned) return;
         // The circle is only the laser activation gate. Once crossed, the
         // finger IK target remains the actual cursor position.
         const reachTarget = world;
@@ -1944,6 +1947,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           world,
           null
         );
+        if (gate.isPinned) return;
         // The circle is only the laser activation gate. Once crossed, the
         // finger IK target remains the actual cursor position.
         const reachTarget = world;
