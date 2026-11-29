@@ -226,7 +226,7 @@ export function createDefaultConstraints(
     floorSnap: false,
     groundY: canvasOrigin.y + canons.eightHeadTotalPx / 2,
     solver: 'analytical',
-    showDorsalSpines: true,
+    showDorsalSpines: false,
   };
 }
 

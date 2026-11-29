@@ -1688,6 +1688,18 @@ export function solveFaceplateLookIK(
   const dist = Math.hypot(dx, dy);
 
   let current = setJointMode(state, 'lip', 'IK');
+  // Faceplate drag is a deliberate whole-body charge gesture. Temporarily
+  // free the reactive spine and shoulder links so their motion is visible.
+  current = {
+    ...current,
+    joints: Object.fromEntries(
+      Object.entries(current.joints).map(([id, joint]) =>
+        ['lumbar', 'thorax', 'neck', 'swivelR', 'swivelL', 'braceR', 'braceL'].includes(id) && joint.physicsMode !== 'rigid'
+          ? [id, { ...joint, mode: 'FK' }]
+          : [id, joint]
+      )
+    ) as ArmatureState['joints'],
+  };
   current = { ...current, neckLift: 0 };
 
   if (dist < 1) {
@@ -1705,6 +1717,8 @@ export function solveFaceplateLookIK(
   const rawPitchDelta = shortestAngleDelta(-90, desiredCrownWorldDeg);
   const maxTotalPitch = bypassLimits ? 82 : 48;
   const pitchDelta = Math.max(-maxTotalPitch, Math.min(maxTotalPitch, rawPitchDelta));
+  const charge = Math.min(1, dist / 320);
+  const verticalFollow = Math.max(-1, Math.min(1, Math.tanh(dy / 240))) * charge;
 
   const pitchShares: ReadonlyArray<{ id: JointId; ratio: number }> = [
     { id: 'head', ratio: 0.55 },
@@ -1735,6 +1749,53 @@ export function solveFaceplateLookIK(
     ...current,
     joints: nextJoints,
   };
+
+  // Charging reaction: the gaze pull recruits the shoulder girdle, arms, and
+  // stance legs in small, bounded amounts while the faceplate remains the
+  // primary IK target. This keeps the response readable without translating
+  // the root or breaking the planted-foot path.
+  const chargeDeltas: ReadonlyArray<{ id: JointId; delta: number }> = [
+    { id: 'swivelR', delta: 7 * charge },
+    { id: 'swivelL', delta: -7 * charge },
+    { id: 'braceR', delta: -8 * charge },
+    { id: 'braceL', delta: 8 * charge },
+    { id: 'humerusR', delta: -8 * charge },
+    { id: 'humerusL', delta: 8 * charge },
+    { id: 'forearmR', delta: 5 * charge },
+    { id: 'forearmL', delta: -5 * charge },
+    { id: 'hipR', delta: 2 * charge },
+    { id: 'hipL', delta: -2 * charge },
+    { id: 'femurR', delta: -1.5 * charge },
+    { id: 'femurL', delta: 1.5 * charge },
+    // Keep the faceplate-following motion coherent when the target drops:
+    // the torso leads, the elbows/wrists trail, and both thumbs settle with
+    // the pointing hands instead of remaining frozen in the old pose.
+    { id: 'lumbar', delta: 5 * verticalFollow },
+    { id: 'thorax', delta: 7 * verticalFollow },
+    { id: 'neck', delta: -4 * verticalFollow },
+    { id: 'forearmR', delta: -8 * verticalFollow },
+    { id: 'forearmL', delta: -8 * verticalFollow },
+    { id: 'handR', delta: 6 * verticalFollow },
+    { id: 'handL', delta: 6 * verticalFollow },
+    { id: 'thumbR', delta: 4 * verticalFollow },
+    { id: 'thumbL', delta: 4 * verticalFollow },
+  ];
+  const chargedJoints = { ...current.joints };
+  for (const { id, delta } of chargeDeltas) {
+    const runtime = chargedJoints[id];
+    const spec = JOINT_SPEC_MAP[id];
+    if (!runtime || !spec || runtime.mode === 'PIN' || runtime.physicsMode === 'rigid') continue;
+    const candidate = applyJointAngleConstraint(
+      state.joints[id].localAngle + delta,
+      current.continuousSpin
+    );
+    const limits = spec.limits ?? [-180, 180];
+    chargedJoints[id] = {
+      ...runtime,
+      localAngle: bypassLimits ? candidate : Math.max(limits[0], Math.min(limits[1], candidate)),
+    };
+  }
+  current = { ...current, joints: chargedJoints };
 
   // Keep the faceplate seated within the turned head rather than slinging it like a detached eye.
   // Horizontal yaw shifts smoothly within +-15 SVG units; vertical gaze shifts subtly within +-7.
@@ -2015,7 +2076,13 @@ export function solveArmTipIK(
 
   let current: ArmatureState = {
     ...state,
-    joints: { ...state.joints },
+    joints: Object.fromEntries(
+      Object.entries(state.joints).map(([id, joint]) =>
+        ['lumbar', 'thorax', 'neck', 'swivelR', 'swivelL', 'braceR', 'braceL'].includes(id) && joint.physicsMode !== 'rigid'
+          ? [id, { ...joint, mode: 'FK' }]
+          : [id, joint]
+      )
+    ) as ArmatureState['joints'],
   };
 
   const initialComp = computeArmature(current, canvasOrigin);
@@ -2178,10 +2245,10 @@ export function solveFingerLaserPointIK(
   const uy = distFromShoulder > 1e-4 ? dy / distFromShoulder : 0;
 
   // Keep a poised, natural pointing extension along the ray toward the laser dot
-  const desiredWristDist = Math.max(
-    armSpanPx * 0.42,
-    Math.min(armSpanPx * 0.88, Math.max(0, distFromShoulder - handSpanPx) * 0.88)
-  );
+  // Keep the arm at its existing extension while the fingertip tracks the
+  // cursor. The fingertip remains the aiming endpoint; the wrist must not
+  // contract toward the shoulder as soon as the fingertip is activated.
+  const desiredWristDist = armSpanPx;
   const wristTargetX = shoulder.x + ux * desiredWristDist;
   const wristTargetY = shoulder.y + uy * desiredWristDist;
 
@@ -2206,6 +2273,45 @@ export function solveFingerLaserPointIK(
       canvasOrigin,
       { ...options, softDamp: false }
     );
+  }
+
+  // Laser aiming recruits the local arm chain as tension rises. Shoulder
+  // swivels remain faceplate-only so laser activation cannot jump the pose.
+  const tensionRaw = Math.max(0, Math.min(1, (distFromShoulder - armSpanPx * 0.42) / (armSpanPx * 0.58)));
+  const tension = tensionRaw * tensionRaw * (3 - 2 * tensionRaw);
+  const forearmTension = Math.max(0, Math.min(1, (tension - 0.16) / 0.84));
+  const wristTension = Math.max(0, Math.min(1, (tension - 0.3) / 0.7));
+  const torsoTension = Math.max(0, Math.min(1, (tension - 0.46) / 0.54));
+  const neckTension = Math.max(0, Math.min(1, (tension - 0.68) / 0.32));
+  const sideSign = isRight ? 1 : -1;
+  const aimDirectionDeg = Math.atan2(dy, dx) * RAD_TO_DEG;
+  const shoulderSweep = Math.max(-18, Math.min(18, aimDirectionDeg * 0.18));
+  const laserOpposite = -1;
+  const reactionAngles: Partial<Record<JointId, number>> = {
+    [humerusId]: laserOpposite * sideSign * 5 * tension,
+    // Stronger elbow bend and wrist counter-rotation keep the fingertip
+    // aligned with the cursor while preserving a loose, organic response.
+    [isRight ? 'forearmR' : 'forearmL']: laserOpposite * -sideSign * 18 * forearmTension,
+    [handId]: laserOpposite * sideSign * 13 * wristTension,
+    [isRight ? 'thumbR' : 'thumbL']: laserOpposite * sideSign * 9 * wristTension,
+    lumbar: shoulderSweep * torsoTension * 0.34,
+    thorax: shoulderSweep * torsoTension * 0.48,
+    neck: -shoulderSweep * neckTension * 0.22,
+  };
+  for (const [jointId, delta] of Object.entries(reactionAngles) as Array<[JointId, number]>) {
+    const joint = current.joints[jointId];
+    if (!joint || joint.mode === 'PIN' || joint.physicsMode === 'rigid') continue;
+    const nextAngle = joint.localAngle + delta;
+    current = {
+      ...current,
+      joints: {
+        ...current.joints,
+        [jointId]: {
+          ...joint,
+          localAngle: applyJointAngleConstraint(nextAngle, current.continuousSpin),
+        },
+      },
+    };
   }
 
   // Align wrist and finger collinearly along the ray from wrist to the laser target dot
@@ -2288,6 +2394,7 @@ export function solveThumbLockIK(
     bypassLimits?: boolean;
     offhandProgress?: number;
     groundY?: number;
+    allowRootTranslation?: boolean;
   }
 ): ArmatureState {
   const bypassLimits = options?.bypassLimits ?? false;
@@ -2333,16 +2440,16 @@ export function solveThumbLockIK(
   const offhandEngage = engage * offhandRatio;
   const offhandCompliance = compliance * offhandRatio;
 
-  // Preserve exact world position when unpinning environmental anchor so pullDist=0 stays continuous
-  // and rootX/rootY can bring the whole character inward toward the locked thumb.
-  const initialRootShiftX = startComp.pelvis.x - startRawComp.pelvis.x;
-  const initialRootShiftY = startComp.pelvis.y - startRawComp.pelvis.y;
-
+  // Thumb lock changes the upper body, but must not unpin or translate the
+  // environmental anchor. Feet stay planted just as they do in other modes.
   let current: ArmatureState = {
     ...state,
-    rootX: state.rootX + initialRootShiftX,
-    rootY: state.rootY + initialRootShiftY,
-    isAnchorPinned: pullDist <= 1e-4 ? state.isAnchorPinned : false,
+    rootX: state.rootX,
+    rootY: state.rootY,
+    // Anchor-pinned evaluation recenters the whole rig after every upper-body
+    // change. That recentering is what makes the feet appear to slide. Keep
+    // the root coordinates fixed for this solve and let the upper body move.
+    isAnchorPinned: false,
     joints: { ...state.joints },
   };
 
@@ -2452,33 +2559,10 @@ export function solveThumbLockIK(
     (state.joints.head?.localAngle ?? 0) + sideSign * 16 * compliance
   );
 
-  const lockedHipId: JointId = isRight ? 'hipR' : 'hipL';
-  const freeHipId: JointId = isRight ? 'hipL' : 'hipR';
-  current = applyJointTarget(
-    current,
-    lockedHipId,
-    (state.joints[lockedHipId]?.localAngle ?? 0) + sideSign * 4 * compliance
-  );
-  current = applyJointTarget(
-    current,
-    freeHipId,
-    (state.joints[freeHipId]?.localAngle ?? 0) - otherSign * 4 * compliance
-  );
-  if (
-    !bypassLimits &&
-    current.joints.pelvis?.mode !== 'PIN' &&
-    current.joints.pelvis?.physicsMode !== 'rigid'
-  ) {
-    const pelvMult = getPhysicsMultiplier(current.joints.pelvis);
-    const candRot = applyJointAngleConstraint(
-      state.rootRotation + sideSign * 3.5 * compliance * pelvMult,
-      current.continuousSpin
-    );
-    current = {
-      ...current,
-      rootRotation: clampPelvisRotationAboveHips(current, candRot),
-    };
-  }
+  // Keep the lower body/root transform out of thumb lock. Changing hips or
+  // pelvis rotation here moves both feet, which reads as the figure sliding
+  // instead of the upper body resisting the lock. Recoil remains in the
+  // shoulder, spine, neck, and arm chain above.
 
   // 2. Move BOTH elbows inward toward the sides of the torso (regardless of prior arm elevation)
   const postSpineComp = computeArmature(current, canvasOrigin);
@@ -2830,7 +2914,11 @@ export function solveThumbLockIK(
   // 7. Ground-aware root translation + stance leg solve:
   // Bring the character horizontally toward the locked thumb while keeping feet grounded on floorY
   // instead of springing upward off the ground.
-  if (pullDist > 1e-4) {
+  // Thumb lock is an upper-body gesture. Do not translate the root toward the
+  // cursor: that legacy reach compensation is the source of figure-wide foot
+  // sliding. Grounding is handled by the caller's temporary stance pins.
+  const allowThumbRootTranslation = options?.allowRootTranslation ?? true;
+  if (allowThumbRootTranslation && pullDist > 1e-4) {
     const preTranslateComp = computeArmature(current, canvasOrigin);
     const solvedHandle = preTranslateComp[jointId];
     const idealRootX = current.rootX + (targetX - solvedHandle.x);
@@ -3005,6 +3093,7 @@ export function interpolateThumbLockSequence(
     steps?: number;
     offhandProgress?: number;
     groundY?: number;
+    allowRootTranslation?: boolean;
   }
 ): ArmatureState[] {
   const dist = Math.hypot(pointB.x - pointA.x, pointB.y - pointA.y);
@@ -3946,7 +4035,9 @@ export function solveGroundedLoinAdjustment(
       baseNeckAngle: hipAdjustedState.joints.neck.localAngle,
       startPelvisX: before.pelvis.x,
       startPelvisY: before.pelvis.y,
-      torsoCompensation: 0.75,
+      // Keep grounded loin adjustments responsive without over-tensioning the
+      // lumbar/torso chain when the hips compensate around planted feet.
+      torsoCompensation: 0.45,
     }
   );
 }

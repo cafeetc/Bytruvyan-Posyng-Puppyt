@@ -34,6 +34,7 @@ interface DigitalMannequinProps {
   darkMode: boolean;
   isPanning: boolean;
   isMotionActive?: boolean;
+  isPosing?: boolean;
   suppressHeavyFilter?: boolean;
   poseEnergy?: number;
   poseEnergyCentroid?: Point2D;
@@ -114,13 +115,14 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   darkMode,
   isPanning,
   isMotionActive = false,
+  isPosing = false,
   suppressHeavyFilter = false,
   poseEnergy = 0,
   poseEnergyCentroid,
   isCursorStopped = false,
   isFaceplateActive = false,
   activeLaserSide = null,
-  showDorsalSpines = true,
+  showDorsalSpines = false,
   hasFireball = false,
   recoilFrame = 0,
   faceplateGazeTarget = null,
@@ -173,8 +175,10 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   const activeAccent = greenGlow;
   const darkGreenFill = darkMode ? '#064E3B' : '#143828';
   const strainRed = darkMode ? DARK_MODE_COOL_CRIMSON : REPO_STRAIN_CRIMSON;
-  const thumbStrainR = computedJoints.thumbR.thumbLockStrainRatio ?? 0;
-  const thumbStrainL = computedJoints.thumbL.thumbLockStrainRatio ?? 0;
+  // Bilateral thumb-lock tension is disabled; regular thumb FK rotation must
+  // never inherit its red strain or pressure visuals.
+  const thumbStrainR = 0;
+  const thumbStrainL = 0;
   const thumbBaseHex = darkMode ? DARK_MODE_BONE_GREEN : '#4A2259';
   const thumbFillR =
     thumbStrainR > 0
@@ -609,6 +613,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         data-ink-bleed-body="true"
         data-show-spines={showDorsalSpines ? 'true' : 'false'}
         data-recoil-frame={recoilFrame > 0 ? String(recoilFrame) : undefined}
+        data-is-posing={isPosing ? 'true' : 'false'}
         data-has-fireball={hasFireball ? 'true' : undefined}
         filter={isMotionActive || suppressHeavyFilter ? undefined : 'url(#bitruvius-ink-bleed)'}
         opacity={inkOpacity}
@@ -780,6 +785,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       </g>
 
+      {/* Back-mode hip bones: hidden in the clean front-facing cardboard view. */}
+      {showDorsalSpines && (
+        <>
       {/* Active Hip-Thigh Extension Silhouettes (bodyFill upper-thigh flare + faceFill inner swivel) */}
       <g
         transform={toMatrixAttr(svgMatrices.hipR)}
@@ -896,6 +904,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         />
         <circle cx="787" cy="1100" r="14" vectorEffect="non-scaling-stroke" />
       </g>
+
+        </>
+      )}
 
       {/* Torso Shield (solid bodyFill matching other bones, layered behind active swivels) */}
       <g
@@ -1027,7 +1038,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               <line x1="1085" y1="678" x2="1085" y2="698" stroke={faceFill} strokeWidth={2.4} strokeOpacity={0.92} vectorEffect="non-scaling-stroke" />
             </g>
           )}
-          {(activeLaserSide === 'R' || activeLaserSide === 'both') && (
+          {false && (activeLaserSide === 'R' || activeLaserSide === 'both') && (
             <g data-shoulder-spool-wheel="true" pointerEvents="none">
               <circle
                 cx="923"
@@ -1207,7 +1218,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               <line x1="1085" y1="678" x2="1085" y2="698" stroke={faceFill} strokeWidth={2.4} strokeOpacity={0.92} vectorEffect="non-scaling-stroke" />
             </g>
           )}
-          {(activeLaserSide === 'L' || activeLaserSide === 'both') && (
+          {false && (activeLaserSide === 'L' || activeLaserSide === 'both') && (
             <g data-shoulder-spool-wheel="true" pointerEvents="none">
               <circle
                 cx="923"
@@ -1333,6 +1344,40 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       </g>
 
+      {/* In Front mode the cardboard torso sits above the shoulder, spine, and
+          swivel bones. Back mode leaves those bone layers visible. */}
+      {!showDorsalSpines && (
+        <g
+          transform={toMatrixAttr(svgMatrices.lumbar)}
+          fill={bodyFill}
+          stroke={segStroke('lumbar')}
+          strokeWidth={segStrokeWidth('lumbar')}
+          {...bindSegment('lumbar')}
+        >
+          <path
+            data-shape-id="front-torso-overlay"
+            d="M824,652 L844,654 C880,664 912,700 916,760 C919,800 905,860 880,910 C858,945 840,968 824,968 C808,968 790,945 768,910 C743,860 729,800 732,760 C736,700 768,664 804,654 Z"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      )}
+
+      {!showDorsalSpines && (
+        <g
+          data-front-clavicle-layer="true"
+          transform={toMatrixAttr(svgMatrices.thorax)}
+          fill="none"
+          stroke={faceFill}
+          strokeOpacity={0.55}
+          strokeWidth={3}
+          pointerEvents="none"
+          vectorEffect="non-scaling-stroke"
+        >
+          <path d="M824,683 C850,681 878,683 923,688" />
+          <path d="M824,683 C798,681 770,683 725,688" />
+        </g>
+      )}
+
       {/* Neck & Head Stack */}
       <g>
         <g
@@ -1369,32 +1414,30 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           <rect x="818" y="540" width="12" height="82" rx="6" vectorEffect="non-scaling-stroke" />
           {showDorsalSpines && (
             <g data-dorsal-spine="skull-dorsal" pointerEvents="none">
-              {/* Dorsal skull triangle matching faceplate top corners (770, 488) and (878, 488) down to chin (824, 626) */}
+              {/* Back-of-cutout skull bones stay inside the skull silhouette. */}
               <polygon
                 data-dorsal-triangle="true"
-                points="770,488 878,488 824,626"
+                points="792,480 856,480 824,620"
                 fill={faceFill}
                 fillOpacity={0.08}
                 stroke={faceFill}
-                strokeWidth={1.5}
+                strokeWidth={3}
                 strokeDasharray="4 2"
                 vectorEffect="non-scaling-stroke"
               />
-              {/* Horizontal line on top of face triangle */}
-              <line x1="770" y1="488" x2="878" y2="488" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.88} vectorEffect="non-scaling-stroke" />
+              {/* Upper horizontal skull bone, inset from both corners. */}
+              <line x1="792" y1="480" x2="856" y2="480" stroke={faceFill} strokeWidth={3} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
               {/* Bones going up to the top line and convergent bone striation lines meeting at chin (824, 626) */}
-              <line x1="770" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-              <line x1="788" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-              <line x1="806" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.88} vectorEffect="non-scaling-stroke" />
-              <line x1="824" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.92} vectorEffect="non-scaling-stroke" />
-              <line x1="842" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.88} vectorEffect="non-scaling-stroke" />
-              <line x1="860" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-              <line x1="878" y1="488" x2="824" y2="626" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
+              <line x1="792" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="808" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="824" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
+              <line x1="840" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="856" y1="480" x2="824" y2="620" stroke={faceFill} strokeWidth={3} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
               {/* Horizontal bone arches */}
-              <line x1="780" y1="514" x2="868" y2="514" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
-              <line x1="792" y1="544" x2="856" y2="544" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
-              <line x1="804" y1="574" x2="844" y2="574" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
-              <line x1="814" y1="602" x2="834" y2="602" stroke={faceFill} strokeWidth={1.5} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
+              <line x1="796" y1="514" x2="852" y2="514" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
+              <line x1="804" y1="544" x2="844" y2="544" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
+              <line x1="812" y1="574" x2="836" y2="574" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
+              <line x1="818" y1="602" x2="830" y2="602" stroke={faceFill} strokeWidth={3} strokeOpacity={0.86} vectorEffect="non-scaling-stroke" />
             </g>
           )}
         </g>
@@ -1557,9 +1600,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               ? (joint.shoulderSwivelPressureRatio ?? 0)
               : 0;
           const thumbLockStrainRatio =
-            handle.id === 'thumbTipR' || handle.id === 'thumbTipL'
-              ? (joint.thumbLockStrainRatio ?? 0)
-              : 0;
+            0;
           const neckTensionMix =
             neckCollarPressureRatio > 0
               ? Math.min(1, Math.pow(neckCollarPressureRatio, 0.72))
@@ -1793,6 +1834,10 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
 
         {/* Bottom Shoulder Swivel Magnetic Pressure Engine */}
         {(() => {
+          // The magnetic stretch affordance is legacy UI. Keep its callbacks
+          // available for compatibility, but do not render a scaling control.
+          return null;
+
           const swivelR = computedJoints.swivelR;
           const swivelL = computedJoints.swivelL;
           const sep = armature.shoulderSwivelSeparation ?? { x: 0, y: 0 };
@@ -1911,7 +1956,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
 
         {/* Per-Arm Axial Reverse Swivel Handles (click to flip 180°, drag to swivel smoothly) */}
-        {armSwivelHandles.map((sw) => {
+        {false && armSwivelHandles.map((sw) => {
           const isReversed = sw.reverseFactor < 0;
           const accent = isReversed
             ? darkMode
@@ -1997,6 +2042,24 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             </g>
           );
         })()}
+        {!showDorsalSpines && (
+          <g data-front-hand-overlay="true" pointerEvents="none">
+            {(['R', 'L'] as const).map((side) => {
+              const handMatrix = svgMatrices[side === 'R' ? 'handR' : 'handL'];
+              const fingerMatrix = svgMatrices[side === 'R' ? 'fingerR' : 'fingerL'];
+              return (
+                <g key={side}>
+                  <g transform={toMatrixAttr(handMatrix)} fill={bodyFill} stroke={faceFill} strokeWidth={2.2}>
+                    <circle cx="1283" cy="688" r="10" vectorEffect="non-scaling-stroke" />
+                  </g>
+                  <g transform={toMatrixAttr(fingerMatrix)} fill={bodyFill} stroke={faceFill} strokeWidth={2.2}>
+                    <path d="M1280,688 C1284,680 1292,676 1305,677 L1392,681 L1405,688 L1392,695 L1305,699 C1292,700 1284,696 1280,688 Z" vectorEffect="non-scaling-stroke" />
+                  </g>
+                </g>
+              );
+            })}
+          </g>
+        )}
       </g>
     </g>
   );

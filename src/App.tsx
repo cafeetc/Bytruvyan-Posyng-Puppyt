@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Anchor,
   HelpCircle,
@@ -50,9 +50,9 @@ import {
   FINGER_LASER_RELEASE_DURATION_MS,
   FINGER_LASER_TOTAL_FRAMES,
   PoseFrame60,
-  computeBurstSequenceDurationMs,
   computeEnergyBurstVisualFrame,
   computeFingerLaserReleaseFrame,
+  computeTapeRipplePath,
   computePoseEnergy,
   evaluateBurstCorrectionFrame,
   selectStrongestPoseFromWindow,
@@ -84,6 +84,7 @@ import {
   computeSymmetricalFitZoom,
   formatSignedNum,
 } from './utils/proportions';
+import { deserializePose, serializeLottiePose, serializePose } from './utils/poseSerialization';
 
 const INITIAL_PAGE: PageId = 'page-22';
 
@@ -107,7 +108,6 @@ const SOLVER_LABELS: Record<RigSystemsConfig['solver'], string> = {
   fabrik: 'FABRIK',
   ccd: 'CCD',
 };
-
 export default function App() {
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
@@ -120,7 +120,9 @@ export default function App() {
 
   const engineRef = useRef<ReturnType<typeof createPoseEngine> | null>(null);
   if (!engineRef.current) {
-    engineRef.current = createPoseEngine({ canvasOrigin: DEFAULT_CANVAS_ORIGIN });
+    engineRef.current = createPoseEngine({
+      canvasOrigin: DEFAULT_CANVAS_ORIGIN,
+    });
   }
   const engine = engineRef.current;
 
@@ -138,8 +140,13 @@ export default function App() {
   const [isPoseTransitioning, setIsPoseTransitioning] = useState(false);
 
   const [initialAutostart] = useState(() =>
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('autostart') === '1'
+    typeof window === 'undefined' ||
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      // The poser opens directly into the canonical T-pose. The cinematic
+      // intro remains available for review with ?intro=1.
+      return params.get('intro') !== '1' || params.get('autostart') === '1';
+    })()
   );
   const [introStage, setIntroStage] = useState<IntroStage>(() =>
     initialAutostart ? 'complete' : 'faceplate_zoom'
@@ -208,10 +215,15 @@ export default function App() {
 
   const [energyBurstVisual, setEnergyBurstVisual] = useState<EnergyBurstVisualFrame | null>(null);
   const [fingerLaserVisual, setFingerLaserVisual] = useState<FingerLaserVisualState | null>(null);
+  const [recoilFrame, setRecoilFrame] = useState(0);
   const [showDualLaserCalibration, setShowDualLaserCalibration] = useState(false);
+  const poseFileInputRef = useRef<HTMLInputElement | null>(null);
   const fingerLaserAnimRef = useRef<number | null>(null);
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
   const historyRef = useRef<ArmatureState[]>([]);
+  const redoHistoryRef = useRef<ArmatureState[]>([]);
+  const preservedPoseRef = useRef<ArmatureState | null>(null);
+  const preservedReleaseRef = useRef<DragEndReleaseInfo | null>(null);
   const transitionRef = useRef<{
     from: ArmatureState;
     to: ArmatureState;
@@ -474,6 +486,7 @@ export default function App() {
       ? transitionRef.current.to
       : engine.getArmature();
     historyRef.current = [...historyRef.current.slice(-24), structuredClone(current)];
+    redoHistoryRef.current = [];
   }, [engine]);
 
   const animateArmatureTo = useCallback(
@@ -662,6 +675,7 @@ export default function App() {
           fingerLaserAnimRef.current = null;
           setIsPoseTransitioning(false);
           setFingerLaserVisual(null);
+          setRecoilFrame(0);
           setTransitionTelemetry(null);
           engine.resetToTPose({ preserveConstraints: true });
           return;
@@ -681,18 +695,31 @@ export default function App() {
             targetArmature,
             laserRelease.tipOrigin,
             laserRelease.dotAtRelease,
-            quantizedProgress
+            quantizedProgress,
+            laserRelease.side
           );
           engine.setArmature(frame.armature, null);
           const comp = computeArmature(frame.armature, DEFAULT_CANVAS_ORIGIN);
           const liveTip = comp[tipId];
+          const alignedRipplePathD = frame.ripplePathD
+            ? computeTapeRipplePath(
+                { x: liveTip.x, y: liveTip.y },
+                frame.beamEnd,
+                frame.rippleAmp ?? 0,
+                3.5
+              )
+            : undefined;
           setFingerLaserVisual({
             active: frame.beamActive,
             side: laserRelease.side,
             beamStart: { x: liveTip.x, y: liveTip.y },
             beamEnd: frame.beamEnd,
             dotOpacity: frame.dotOpacity,
+            ripplePathD: alignedRipplePathD,
+            rippleAmp: frame.rippleAmp,
+            phase: frame.phase,
           });
+          setRecoilFrame(frame.frameNumber);
           setTransitionTelemetry({
             simFrame: (discreteIdx + 1) * SIM_FRAMES_PER_PROJECTED,
             projectedFrame: discreteIdx + 1,
@@ -709,8 +736,6 @@ export default function App() {
 
   const handleElastiHoseSnap = useCallback(
     (releaseInfo?: DragEndReleaseInfo) => {
-      const canBurst =
-        introStageRef.current === 'complete' || introStageRef.current === 'welcomed';
       if (introStageRef.current === 'welcomed') {
         setIntroStage('complete');
         if (!cameraRef.current.userEdited) {
@@ -722,11 +747,25 @@ export default function App() {
       }
       commitPoseHistory();
       const currentArmature = releaseInfo?.armature ?? engine.getArmature();
-      const currentComputed = engine.getSnapshot().computedJoints;
-      const energyMetrics =
-        releaseInfo?.energy ?? computePoseEnergy(currentArmature, currentComputed, 0);
-
-      const target = createPosePreset('tpose', {
+      if (releaseInfo?.preservePose) {
+        preservedPoseRef.current = structuredClone(currentArmature);
+        preservedReleaseRef.current = releaseInfo.laserRelease
+          ? structuredClone(releaseInfo)
+          : null;
+        if (releaseInfo.laserRelease) {
+          setFingerLaserVisual({
+            active: true,
+            side: releaseInfo.laserRelease.side,
+            beamStart: releaseInfo.laserRelease.tipOrigin,
+            beamEnd: releaseInfo.laserRelease.dotAtRelease,
+            dotOpacity: 1,
+            phase: 'retracting',
+          });
+        }
+        engine.setArmature(currentArmature, null);
+        return;
+      }
+      let target = createPosePreset('tpose', {
         ...currentArmature,
         rootX: DEFAULT_CANVAS_ORIGIN.x,
         rootY: DEFAULT_CANVAS_ORIGIN.y,
@@ -734,19 +773,51 @@ export default function App() {
         hipToggleSign: 1,
       });
 
+      if (releaseInfo?.faceplateRelease) {
+        const power = Math.max(0, Math.min(1, releaseInfo.energy.normalized));
+        const reaction = power * power;
+        const recoilSide = releaseInfo.releaseSpeedPxPerSec >= 0 ? 1 : -1;
+        const reactionAngles: Partial<Record<string, number>> = {
+          swivelR: 24 * reaction * recoilSide,
+          swivelL: -24 * reaction * recoilSide,
+          humerusR: 34 * reaction * recoilSide,
+          humerusL: -34 * reaction * recoilSide,
+          forearmR: 22 * reaction * recoilSide,
+          forearmL: -22 * reaction * recoilSide,
+        };
+        target = {
+          ...target,
+          joints: Object.fromEntries(
+            Object.entries(target.joints).map(([id, joint]) => [
+              id,
+              reactionAngles[id] === undefined
+                ? joint
+                : { ...joint, localAngle: joint.localAngle + reactionAngles[id] },
+            ])
+          ) as ArmatureState['joints'],
+        };
+      }
+
       if (releaseInfo?.laserRelease) {
         animateFingerLaserRelease(currentArmature, target, releaseInfo.laserRelease);
         return;
       }
 
-      if (canBurst && energyMetrics.isHighEnergy) {
-        const burstDurationMs = computeBurstSequenceDurationMs(energyMetrics.normalized);
-        animateArmatureTo(target, burstDurationMs, 'tpose', 'elastic', {
-          energy: energyMetrics.normalized,
-          centroid: energyMetrics.centroid,
+      // Snap back with the elastic pose transition only. The energy-burst
+      // overlay causes a visible flash and is not part of the posing action.
+      animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
+      if (releaseInfo?.faceplateRelease) {
+        const canonicalTarget = createPosePreset('tpose', {
+          ...currentArmature,
+          rootX: DEFAULT_CANVAS_ORIGIN.x,
+          rootY: DEFAULT_CANVAS_ORIGIN.y,
+          isAnchorPinned: true,
+          hipToggleSign: 1,
         });
-      } else {
-        animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
+        window.setTimeout(
+          () => animateArmatureTo(canonicalTarget, 220, 'tpose', 'elastic'),
+          ELASTI_HOSE_TRANSITION_MS + 20
+        );
       }
     },
     [
@@ -758,6 +829,14 @@ export default function App() {
     ]
   );
 
+  const handleCanvasClick = useCallback(() => {
+    if (!preservedPoseRef.current) return;
+    const pendingRelease = preservedReleaseRef.current;
+    preservedPoseRef.current = null;
+    preservedReleaseRef.current = null;
+    handleElastiHoseSnap(pendingRelease ? { ...pendingRelease, preservePose: false } : undefined);
+  }, [handleElastiHoseSnap]);
+
   const handleResetTPose = useCallback(() => {
     handleElastiHoseSnap();
   }, [handleElastiHoseSnap]);
@@ -768,6 +847,28 @@ export default function App() {
     },
     [engine]
   );
+
+  const downloadText = useCallback((name: string, text: string, type = 'application/json') => {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleImportPose = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const armature = deserializePose(await file.text());
+      engine.setArmature(armature, null);
+      commitPoseHistory();
+    } catch {
+      // Invalid or foreign files are rejected without disturbing the live pose.
+    }
+  }, [commitPoseHistory, engine]);
 
   const handleCycleSolver = useCallback(() => {
     const current = engine.getConstraints().solver;
@@ -785,11 +886,29 @@ export default function App() {
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        const last = historyRef.current[historyRef.current.length - 1];
+        const isRedo = e.shiftKey;
+        const source = isRedo ? redoHistoryRef.current : historyRef.current;
+        const last = source[source.length - 1];
         if (last) {
           e.preventDefault();
-          historyRef.current = historyRef.current.slice(0, -1);
+          source.pop();
+          const current = engine.getArmature();
+          if (isRedo) {
+            historyRef.current = [...historyRef.current, structuredClone(current)];
+          } else {
+            redoHistoryRef.current = [...redoHistoryRef.current, structuredClone(current)];
+          }
           animateArmatureTo(last, DEFAULT_TOGGLE_TRANSITION_MS, null);
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        const next = redoHistoryRef.current.pop();
+        if (next) {
+          e.preventDefault();
+          const current = engine.getArmature();
+          historyRef.current = [...historyRef.current, structuredClone(current)];
+          animateArmatureTo(next, DEFAULT_TOGGLE_TRANSITION_MS, null);
         }
         return;
       }
@@ -1464,20 +1583,28 @@ export default function App() {
 
           <button
             type="button"
-            aria-pressed={constraints.showDorsalSpines ?? true}
+            aria-pressed={constraints.showDorsalSpines ?? false}
             data-testid="button-toggle-spines"
             onClick={() =>
-              handleUpdateRigSystems({ showDorsalSpines: !(constraints.showDorsalSpines ?? true) })
+              handleUpdateRigSystems({ showDorsalSpines: !(constraints.showDorsalSpines ?? false) })
             }
-            title="Toggle digital cave art dorsal spines and skull triangle"
+            title="Toggle Back mode: reveal the cardboard cutout bones and hips"
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              (constraints.showDorsalSpines ?? true)
+              (constraints.showDorsalSpines ?? false)
                 ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
             }`}
           >
-            <span>Spines</span>
+            <span>{constraints.showDorsalSpines ?? false ? 'Back' : 'Front'}</span>
           </button>
+
+          <span
+            data-testid="pose-diagnostics"
+            title="Live pose energy and constraint diagnostics"
+            className="hidden xl:inline font-typewriter text-[9px] text-[#9F8EAA] tabular-nums"
+          >
+            E:{Math.round(computePoseEnergy(engine.getArmature()).normalized * 100)}% · {constraints.floorSnap ? 'GROUND' : 'FREE'}
+          </span>
 
           <span className="h-4 w-px bg-[#EBE0F5]/14 mx-0.5" aria-hidden="true" />
 
@@ -1491,6 +1618,26 @@ export default function App() {
             <RotateCcw className="w-3.5 h-3.5" />
             <span>T-Pose</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
+            title="Export versioned Bitruvius JSON pose"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >JSON</button>
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
+            title="Export Lottie-compatible pose timeline"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Lottie</button>
+          <button
+            type="button"
+            onClick={() => poseFileInputRef.current?.click()}
+            title="Import a Bitruvius JSON pose"
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+          >Load</button>
+          <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
 
           <button
             type="button"
@@ -1548,6 +1695,7 @@ export default function App() {
           onCancelPoseTransition={cancelPoseTransition}
           onCommitPoseHistory={commitPoseHistory}
           rigSystems={constraints}
+          showDorsalSpines={constraints.showDorsalSpines ?? false}
           onUpdateRigSystems={handleUpdateRigSystems}
           planquetteReachActive={introStage === 'input_name'}
           onFaceplateDragChange={handleFaceplateDragChange}
@@ -1555,8 +1703,10 @@ export default function App() {
           onPlanquetteDragChange={handlePlanquetteDragChange}
           onPlanquetteDragMove={handlePlanquetteDragMove}
           onDragEnd={handleElastiHoseSnap}
+          onCanvasClick={handleCanvasClick}
           energyBurstVisual={energyBurstVisual}
           fingerLaserVisual={fingerLaserVisual}
+          recoilFrame={recoilFrame}
           dualLaserVisual={dualLaserVisual}
           transitionTelemetry={transitionTelemetry}
           suppressHeavyFilter={introStage !== 'complete' || Boolean(energyBurstVisual?.active)}
@@ -1629,7 +1779,7 @@ export default function App() {
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Thumb Lock</dt>
                 <dd className="text-[#E9DFF3]">
-                  Drag a thumb or thumb tip to draw the figure inward toward the lock while the offhand meets the thumb base over six frames.
+                  Drag a thumb joint to rotate it outward from the finger; thumb tips are passive endpoints.
                 </dd>
               </div>
               <div>
@@ -1654,7 +1804,7 @@ export default function App() {
             className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
           >
             <span className="font-vera text-[11.5px] text-[#F4EFF9] truncate">
-              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumbs for thumb lock · Shift bypasses limits
+              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift bypasses limits
             </span>
             <button
               type="button"
