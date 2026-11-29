@@ -219,6 +219,7 @@ export default function App() {
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
   const historyRef = useRef<ArmatureState[]>([]);
   const preservedPoseRef = useRef<ArmatureState | null>(null);
+  const preservedReleaseRef = useRef<DragEndReleaseInfo | null>(null);
   const transitionRef = useRef<{
     from: ArmatureState;
     to: ArmatureState;
@@ -742,6 +743,19 @@ export default function App() {
       const currentArmature = releaseInfo?.armature ?? engine.getArmature();
       if (releaseInfo?.preservePose) {
         preservedPoseRef.current = structuredClone(currentArmature);
+        preservedReleaseRef.current = releaseInfo.laserRelease
+          ? structuredClone(releaseInfo)
+          : null;
+        if (releaseInfo.laserRelease) {
+          setFingerLaserVisual({
+            active: true,
+            side: releaseInfo.laserRelease.side,
+            beamStart: releaseInfo.laserRelease.tipOrigin,
+            beamEnd: releaseInfo.laserRelease.dotAtRelease,
+            dotOpacity: 1,
+            phase: 'retracting',
+          });
+        }
         engine.setArmature(currentArmature, null);
         return;
       }
@@ -773,8 +787,10 @@ export default function App() {
 
   const handleCanvasClick = useCallback(() => {
     if (!preservedPoseRef.current) return;
+    const pendingRelease = preservedReleaseRef.current;
     preservedPoseRef.current = null;
-    handleElastiHoseSnap();
+    preservedReleaseRef.current = null;
+    handleElastiHoseSnap(pendingRelease ? { ...pendingRelease, preservePose: false } : undefined);
   }, [handleElastiHoseSnap]);
 
   const handleResetTPose = useCallback(() => {
