@@ -56,6 +56,7 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
       data-border-edge={e.toFixed(1)}
       data-border-top-bottom="flat"
       className="pointer-events-none absolute inset-0 overflow-hidden z-[10]"
+      style={{ boxShadow: `inset 0 0 0 2px ${darkMode ? '#FFFFFF' : '#16001E'}` }}
     >
       {/* Symmetrical inner paper/cover scan edge vignette */}
       <div
