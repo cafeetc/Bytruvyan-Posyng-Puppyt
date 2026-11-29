@@ -1,7 +1,24 @@
 import { useEffect, useState } from 'react';
 import type { ArmatureState } from '../types/rig';
 
-const targets = ['fingerTipR', 'lip', 'thumbTipL', 'footR', 'fingerTipL', 'lumbar', 'thumbTipR', 'toeL'] as const;
+const attributes = ['data-joint-dot', 'data-joint-id', 'data-arm-swivel-dot', 'data-hip-toggle-dot',
+  'data-neck-collar-magnet', 'data-shoulder-swivel-magnet', 'data-torso-ik-handle',
+  'data-pressure-plate', 'data-hip-bridge-control', 'data-world-canvas'];
+const selector = attributes.map(name => '[' + name + ']').join(',');
+const samples = [0.5, 0.25, 0.75, 0.08, 0.92];
+
+function hitPoint(element: Element, canvas: Element) {
+  const rect = element.getBoundingClientRect();
+  const bounds = canvas.getBoundingClientRect();
+  const left = Math.max(rect.left, bounds.left, 0), right = Math.min(rect.right, bounds.right, innerWidth);
+  const top = Math.max(rect.top, bounds.top, 0), bottom = Math.min(rect.bottom, bounds.bottom, innerHeight);
+  if (right < left || bottom < top) return;
+  for (const u of samples) for (const v of samples) {
+    const x = left + (right - left) * u, y = top + (bottom - top) * v;
+    const hit = document.elementFromPoint(x, y);
+    if (hit?.closest(selector) === element) return { x, y, hit };
+  }
+}
 const key = 'taffy-bugs-v1';
 type Finding = { target: string; reason: string; cycle: number; frame: number; cursor: number[]; start: ArmatureState; actual: ArmatureState };
 
@@ -16,14 +33,24 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     if (!running) return;
     let cycle = 0, frame = 0, timer = 0, held = false, moved = false;
     let x = 0, y = 0, dx = 0, dy = 0, cx = 0, cy = 0;
-    let start: ArmatureState;
+    let id = '', joint = '', kind = '', stalled = 0, stallDistance = 0;
+    let previous: ArmatureState, start: ArmatureState;
+    const reported = new Set<string>();
+    let priorPressure = 0;
+    const pressure = () => {
+      const node = canvas.querySelector('[data-joint-dot="swivelR"]') || canvas.querySelector('[data-joint-dot]');
+      return Math.max(...['data-shoulder-swivel-pressure', 'data-neck-collar-pressure', 'data-collar-resistance']
+        .map(attr => Number(node?.getAttribute(attr) || 0)));
+    };
     let canvas: SVGSVGElement;
     const send = (type: string, el: Element) => el.dispatchEvent(new PointerEvent(type, {
       bubbles: true, cancelable: true, pointerId: 12345, pointerType: 'mouse', isPrimary: true,
       clientX: cx, clientY: cy, button: 0, buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
     }));
-    const issue = (reason: string) => {
-      const entry = { target: targets[cycle % targets.length], reason, cycle, frame, cursor: [cx, cy], start, actual: structuredClone(readPose()) };
+    const issue = (reason: string, measurements?: Record<string, number>) => {
+      if (reported.has(reason)) return;
+      reported.add(reason);
+      const entry = { target: id, measurements, reason, cycle, frame, cursor: [cx, cy], start, actual: structuredClone(readPose()) };
       setBugs(old => {
         if (old.some(b => b.target === entry.target && b.reason === reason)) return old;
         const next = [...old.slice(-47), entry];
@@ -32,36 +59,62 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
       });
     };
     function tick() {
-      const id = targets[cycle % targets.length];
       let delay = 1000 / 24;
       if (frame === 0) {
         canvas = document.querySelector('[data-world-canvas]')!;
-        const rect = canvas?.querySelector('[data-joint-dot="' + id + '"]')?.getBoundingClientRect();
-        if (!rect || !rect.width) { timer = window.setTimeout(tick, 250); return; }
-        cx = x = rect.x + rect.width / 2;
-        cy = y = rect.y + rect.height / 2;
+        if (!canvas) { timer = window.setTimeout(tick, 250); return; }
+        const controls = [...canvas.querySelectorAll(selector), canvas];
+        const element = controls[cycle % controls.length];
+        const point = hitPoint(element, canvas);
+        if (!point) { cycle++; timer = window.setTimeout(tick, 40); return; }
+        kind = attributes.find(attr => element.hasAttribute(attr))!;
+        joint = element.getAttribute(kind) || '';
+        id = kind.slice(5) + '/' + joint + '/' + (element.getAttribute('data-shape-id') || '');
+        cx = x = point.x;
+        cy = y = point.y;
+        reported.clear();
+        stalled = stallDistance = 0;
+        priorPressure = pressure();
         const bounds = canvas.getBoundingClientRect();
         const angle = cycle * 2.39996 + 0.7;
-        const range = id.startsWith('finger') ? bounds.width * 0.42 : 85;
+        const range = joint.startsWith('finger') ? bounds.width * 0.42 : 85;
         dx = Math.max(bounds.left + 4, Math.min(bounds.right - 4, x + Math.cos(angle) * range)) - x;
         dy = Math.max(bounds.top + 4, Math.min(bounds.bottom - 4, y + Math.sin(angle) * range)) - y;
         start = structuredClone(readPose());
+        previous = start;
         moved = false;
-        send('pointerdown', document.elementFromPoint(x, y) || canvas);
+        send('pointerdown', point.hit);
         held = true;
         setStatus(id);
       } else if (frame <= 30) {
         const t = (1 - Math.cos(Math.PI * frame / 30)) / 2;
+        const lastX = cx, lastY = cy;
         cx = x + dx * t;
         cy = y + dy * t;
         send('pointermove', canvas);
         const pose = readPose();
         if (Object.values(pose.joints).some(j => !Number.isFinite(j.localAngle)) || !Number.isFinite(pose.rootX + pose.rootY)) issue('Non-finite pose');
         moved ||= JSON.stringify(pose) !== JSON.stringify(start);
-        if (frame >= 4 && !document.querySelector('[data-is-posing="true"]')) issue('Drag lost before release');
-        if (id.startsWith('thumb') && Object.entries(pose.joints).some(([joint, state]) => joint !== id.replace('Tip', '') && state.localAngle !== start.joints[joint as keyof typeof start.joints].localAngle)) issue('Thumb rotated another joint');
+        const poseGesture = !['data-world-canvas', 'data-pressure-plate'].includes(kind);
+        if (poseGesture && frame > 4) {
+          const cursorStep = Math.hypot(cx - lastX, cy - lastY);
+          const angleStep = Math.max(...Object.entries(pose.joints).map(([name, state]) =>
+            Math.abs(((state.localAngle - previous.joints[name as keyof typeof pose.joints].localAngle + 540) % 360) - 180)));
+          if (cursorStep > 0.5 && JSON.stringify(previous) === JSON.stringify(pose)) {
+            stalled++;
+            stallDistance += cursorStep;
+            if (stalled >= 5 && stallDistance >= 12) issue('Friction: stalled response', { stalledFrames: stalled, cursorPixels: stallDistance });
+          } else { stalled = stallDistance = 0; }
+          if (angleStep > 45 && cursorStep < 12) issue('Tension: abrupt joint response', { angleDegrees: angleStep, cursorPixels: cursorStep });
+          const currentPressure = pressure();
+          if (currentPressure >= 0.75 && currentPressure - priorPressure > 0.15) issue('Tension: elevated solver pressure', { currentPressure, initialPressure: priorPressure });
+        }
+        previous = pose;
+        if (poseGesture && frame >= 4 && !document.querySelector('[data-is-posing="true"]')) issue('Drag lost before release');
+        const targetThumb = joint.replace('Tip', '');
+        if (kind === 'data-joint-dot' && joint.startsWith('thumb') && Object.entries(pose.joints).some(([joint, state]) => joint !== targetThumb && state.localAngle !== start.joints[joint as keyof typeof start.joints].localAngle)) issue('Thumb rotated another joint');
       } else if (frame === 31) {
-        if (!moved) issue('Drag produced no pose change');
+        if (!moved && kind !== 'data-world-canvas' && kind !== 'data-pressure-plate') issue('Drag produced no pose change');
         send('pointerup', canvas);
         held = false;
         delay = 1500;
