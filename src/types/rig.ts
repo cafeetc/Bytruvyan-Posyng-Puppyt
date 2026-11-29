@@ -174,7 +174,6 @@ export interface ComputedJoint {
   collarResistanceRatio?: number;
   neckCollarPressureRatio?: number;
   shoulderSwivelPressureRatio?: number;
-  thumbLockStrainRatio?: number;
   loinStretchRatio?: number;
   armReverseFactor?: number;
 }
@@ -232,6 +231,10 @@ export interface Point2D {
 
 export interface GroundContactPin extends Point2D {
   jointId?: 'footR' | 'toeR' | 'footL' | 'toeL';
+  weightAbsorption?: number;
+  ankleWeightAbsorption?: number;
+  toeWeightAbsorption?: number;
+  controlJoint?: 'ankle' | 'toe';
   supportWeight?: number;
   worldAngle?: number;
 }

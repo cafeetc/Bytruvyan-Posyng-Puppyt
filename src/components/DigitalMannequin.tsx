@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   COLLAR_LINK_SCALE,
   REPO_FACE_PURPLE,
@@ -58,6 +58,8 @@ interface DigitalMannequinProps {
   onResetShoulderSwivelMagnet?: () => void;
   onPointerDownTorso: (e: React.PointerEvent<SVGGElement>, center: Point2D) => void;
   onHoverJoint?: (id: JointId | null) => void;
+  hitRadiusMultiplier?: number;
+  isLowPerformance?: boolean;
 }
 
 const DARK_MODE_BONE_GREEN = '#34D399';
@@ -139,12 +141,23 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   onResetShoulderSwivelMagnet,
   onPointerDownTorso,
   onHoverJoint,
+  hitRadiusMultiplier = 1,
+  isLowPerformance = false,
 }) => {
   const highEnergyCharge =
     poseEnergy >= HIGH_ENERGY_POSE_THRESHOLD
       ? Math.min(1, (poseEnergy - HIGH_ENERGY_POSE_THRESHOLD) / (1 - HIGH_ENERGY_POSE_THRESHOLD) * 0.7 + 0.3)
       : 0;
   const [hoveredJointId, setHoveredJointId] = useState<JointId | null>(null);
+  const hoverStackRef = useRef<{
+    stackIds: JointId[];
+    currentIndex: number;
+    timerId: number | null;
+  }>({
+    stackIds: [],
+    currentIndex: 0,
+    timerId: null,
+  });
   const selectedJoint = computedJoints[selectedJointId];
   const faceplateScale = Math.max(0.5, armature.joints.lip?.scaleWidth ?? 1);
   const faceplateRadiusPx = 30 * 0.85 * faceplateScale;
@@ -175,27 +188,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   const activeAccent = greenGlow;
   const darkGreenFill = darkMode ? '#064E3B' : '#143828';
   const strainRed = darkMode ? DARK_MODE_COOL_CRIMSON : REPO_STRAIN_CRIMSON;
-  // Bilateral thumb-lock tension is disabled; regular thumb FK rotation must
-  // never inherit its red strain or pressure visuals.
-  const thumbStrainR = 0;
-  const thumbStrainL = 0;
   const thumbBaseHex = darkMode ? DARK_MODE_BONE_GREEN : '#4A2259';
-  const thumbFillR =
-    thumbStrainR > 0
-      ? blendHexColors(thumbBaseHex, strainRed, Math.min(1, thumbStrainR * 0.92))
-      : thumbBaseHex;
-  const thumbFillL =
-    thumbStrainL > 0
-      ? blendHexColors(thumbBaseHex, strainRed, Math.min(1, thumbStrainL * 0.92))
-      : thumbBaseHex;
-  const handStrainFillR =
-    thumbStrainR > 0.08
-      ? blendHexColors(darkMode ? DARK_MODE_BONE_GREEN : '#3E1C4C', strainRed, Math.min(0.8, thumbStrainR * 0.72))
-      : bodyFill;
-  const handStrainFillL =
-    thumbStrainL > 0.08
-      ? blendHexColors(darkMode ? DARK_MODE_BONE_GREEN : '#3E1C4C', strainRed, Math.min(0.8, thumbStrainL * 0.72))
-      : bodyFill;
   const getSwivelFill = (id: JointId) => (hoveredJointId === id ? faceFill : darkGreenFill);
   const getSpineFill = () => (hoveredJointId === 'lumbar' || hoveredJointId === 'thorax' ? faceFill : darkGreenFill);
   const getHipFill = (id: JointId) => (hoveredJointId === id ? faceFill : darkGreenFill);
@@ -350,18 +343,30 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   ]);
 
   const segStroke = (jointId: JointId) => {
+    if (jointId === 'fingerR' || jointId === 'fingerL') {
+      if (hoveredJointId === jointId) return hoverAccent;
+      return 'none';
+    }
     if (selectedJointId === jointId) return activeAccent;
     if (hoveredJointId === jointId) return hoverAccent;
     return 'none';
   };
 
   const segStrokeWidth = (jointId: JointId) => {
+    if (jointId === 'fingerR' || jointId === 'fingerL') {
+      if (hoveredJointId === jointId) return 1.5;
+      return 0;
+    }
     if (selectedJointId === jointId) return 1.8;
     if (hoveredJointId === jointId) return 1.5;
     return 0;
   };
 
   const segStrokeOpacity = (jointId: JointId) => {
+    if (jointId === 'fingerR' || jointId === 'fingerL') {
+      if (hoveredJointId === jointId) return darkMode ? 0.45 : 0.4;
+      return 0;
+    }
     if (selectedJointId === jointId) return darkMode ? 0.62 : 0.56;
     if (hoveredJointId === jointId) return darkMode ? 0.45 : 0.4;
     return 0;
@@ -1087,6 +1092,32 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           )}
         </g>
         <g
+          transform={toMatrixAttr(svgMatrices.handR)}
+          fill={bodyFill}
+          stroke={segStroke('handR')}
+          strokeWidth={segStrokeWidth('handR')}
+          {...bindSegment('handR')}
+        >
+          <title>Whole Hand (Wrist): drag to rotate wrist, finger, and thumb together</title>
+          <circle cx="1283" cy="688" r="15" vectorEffect="non-scaling-stroke" />
+          <path
+            data-shape-id="wrist-r"
+            d="M1272,688 C1274,672 1282,668 1296,668 C1312,668 1322,676 1322,688 C1322,700 1312,708 1296,708 C1282,708 1274,704 1272,688 Z"
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            x1="1312"
+            y1="676"
+            x2="1312"
+            y2="700"
+            stroke={darkMode ? '#D8B4FE' : '#FAF5FF'}
+            strokeOpacity={0.28}
+            strokeWidth={1.1}
+            pointerEvents="none"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+        <g
           transform={toMatrixAttr(svgMatrices.fingerR)}
           fill={activeLaserSide === 'R' || activeLaserSide === 'both' ? '#22C55E' : bodyFill}
           stroke={activeLaserSide === 'R' || activeLaserSide === 'both' ? '#BBF7D0' : segStroke('fingerR')}
@@ -1094,17 +1125,19 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           data-finger-laser-active={activeLaserSide === 'R' || activeLaserSide === 'both' ? 'true' : undefined}
           {...bindSegment('fingerR')}
         >
+          <title>Finger Blade: drag to rotate finger independently (couples thumb past 90°)</title>
+          <circle cx="1283" cy="688" r="14" vectorEffect="non-scaling-stroke" />
           <path
             data-shape-id="hand-r-fingers"
-            d="M1280,688 C1284,680 1292,676 1305,677 L1392,681 L1405,688 L1392,695 L1305,699 C1292,700 1284,696 1280,688 Z"
+            d="M1283,674 C1305,674 1360,678 1392,681 L1405,688 L1392,695 C1360,698 1305,702 1283,702 C1275,702 1269,696 1269,688 C1269,680 1275,674 1283,674 Z"
             vectorEffect="non-scaling-stroke"
           />
           {showDorsalSpines && (
             <g data-dorsal-spine="finger-r" pointerEvents="none">
-              <line x1="1288" y1="688" x2="1395" y2="688" stroke={faceFill} strokeWidth={3.0} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
-              <line x1="1320" y1="683" x2="1320" y2="693" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
-              <line x1="1355" y1="684" x2="1355" y2="692" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
-              <line x1="1380" y1="685" x2="1380" y2="691" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="1283" y1="688" x2="1395" y2="688" stroke={faceFill} strokeWidth={3.0} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
+              <line x1="1335" y1="683" x2="1335" y2="693" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="1362" y1="684" x2="1362" y2="692" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="1385" y1="685" x2="1385" y2="691" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
             </g>
           )}
           {(activeLaserSide === 'R' || activeLaserSide === 'both') && (
@@ -1122,20 +1155,21 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.thumbR)}
-          fill={thumbFillR}
-          data-thumb-lock-strain={thumbStrainR.toFixed(2)}
+          fill={thumbBaseHex}
           stroke={segStroke('thumbR')}
           strokeWidth={segStrokeWidth('thumbR')}
           {...bindSegment('thumbR')}
         >
+          <title>Thumb: drag to rotate thumb independently (couples finger past 90°)</title>
+          <circle cx="1283" cy="688" r="13" vectorEffect="non-scaling-stroke" />
           <path
             data-shape-id="hand-r-thumb"
-            d="M1280,688 C1284,680 1292,676 1305,677 L1355,682 L1368,688 L1355,694 L1305,699 C1292,700 1284,696 1280,688 Z"
+            d="M1283,675 C1302,675 1335,679 1356,682 L1368,688 L1356,694 C1335,697 1302,701 1283,701 C1276,701 1270,695 1270,688 C1270,681 1276,675 1283,675 Z"
             vectorEffect="non-scaling-stroke"
           />
           {showDorsalSpines && (
             <g data-dorsal-spine="thumb-r" pointerEvents="none">
-              <line x1="1286" y1="688" x2="1360" y2="688" stroke={faceFill} strokeWidth={2.8} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
+              <line x1="1283" y1="688" x2="1360" y2="688" stroke={faceFill} strokeWidth={2.8} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
               <line x1="1315" y1="684" x2="1315" y2="692" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
               <line x1="1345" y1="685" x2="1345" y2="691" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
             </g>
@@ -1152,16 +1186,6 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             pointerEvents="none"
             vectorEffect="non-scaling-stroke"
           />
-        </g>
-        <g
-          transform={toMatrixAttr(svgMatrices.handR)}
-          fill={handStrainFillR}
-          data-thumb-lock-strain={thumbStrainR > 0.08 ? thumbStrainR.toFixed(2) : undefined}
-          stroke={segStroke('handR')}
-          strokeWidth={segStrokeWidth('handR')}
-          {...bindSegment('handR')}
-        >
-          <circle data-shape-id="wrist-r" cx="1283" cy="688" r="10" vectorEffect="non-scaling-stroke" />
         </g>
       </g>
 
@@ -1267,6 +1291,32 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           )}
         </g>
         <g
+          transform={toMatrixAttr(svgMatrices.handL)}
+          fill={bodyFill}
+          stroke={segStroke('handL')}
+          strokeWidth={segStrokeWidth('handL')}
+          {...bindSegment('handL')}
+        >
+          <title>Whole Hand (Wrist): drag to rotate wrist, finger, and thumb together</title>
+          <circle cx="1283" cy="688" r="15" vectorEffect="non-scaling-stroke" />
+          <path
+            data-shape-id="wrist-l"
+            d="M1272,688 C1274,672 1282,668 1296,668 C1312,668 1322,676 1322,688 C1322,700 1312,708 1296,708 C1282,708 1274,704 1272,688 Z"
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            x1="1312"
+            y1="676"
+            x2="1312"
+            y2="700"
+            stroke={darkMode ? '#D8B4FE' : '#FAF5FF'}
+            strokeOpacity={0.28}
+            strokeWidth={1.1}
+            pointerEvents="none"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+        <g
           transform={toMatrixAttr(svgMatrices.fingerL)}
           fill={activeLaserSide === 'L' || activeLaserSide === 'both' ? '#22C55E' : bodyFill}
           stroke={activeLaserSide === 'L' || activeLaserSide === 'both' ? '#BBF7D0' : segStroke('fingerL')}
@@ -1274,17 +1324,19 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           data-finger-laser-active={activeLaserSide === 'L' || activeLaserSide === 'both' ? 'true' : undefined}
           {...bindSegment('fingerL')}
         >
+          <title>Finger Blade: drag to rotate finger independently (couples thumb past 90°)</title>
+          <circle cx="1283" cy="688" r="14" vectorEffect="non-scaling-stroke" />
           <path
             data-shape-id="hand-l-fingers"
-            d="M1280,688 C1284,680 1292,676 1305,677 L1392,681 L1405,688 L1392,695 L1305,699 C1292,700 1284,696 1280,688 Z"
+            d="M1283,674 C1305,674 1360,678 1392,681 L1405,688 L1392,695 C1360,698 1305,702 1283,702 C1275,702 1269,696 1269,688 C1269,680 1275,674 1283,674 Z"
             vectorEffect="non-scaling-stroke"
           />
           {showDorsalSpines && (
             <g data-dorsal-spine="finger-l" pointerEvents="none">
-              <line x1="1288" y1="688" x2="1395" y2="688" stroke={faceFill} strokeWidth={3.0} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
-              <line x1="1320" y1="683" x2="1320" y2="693" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
-              <line x1="1355" y1="684" x2="1355" y2="692" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
-              <line x1="1380" y1="685" x2="1380" y2="691" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="1283" y1="688" x2="1395" y2="688" stroke={faceFill} strokeWidth={3.0} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
+              <line x1="1335" y1="683" x2="1335" y2="693" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="1362" y1="684" x2="1362" y2="692" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
+              <line x1="1385" y1="685" x2="1385" y2="691" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
             </g>
           )}
           {(activeLaserSide === 'L' || activeLaserSide === 'both') && (
@@ -1302,20 +1354,21 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.thumbL)}
-          fill={thumbFillL}
-          data-thumb-lock-strain={thumbStrainL.toFixed(2)}
+          fill={thumbBaseHex}
           stroke={segStroke('thumbL')}
           strokeWidth={segStrokeWidth('thumbL')}
           {...bindSegment('thumbL')}
         >
+          <title>Thumb: drag to rotate thumb independently (couples finger past 90°)</title>
+          <circle cx="1283" cy="688" r="13" vectorEffect="non-scaling-stroke" />
           <path
             data-shape-id="hand-l-thumb"
-            d="M1280,688 C1284,680 1292,676 1305,677 L1355,682 L1368,688 L1355,694 L1305,699 C1292,700 1284,696 1280,688 Z"
+            d="M1283,675 C1302,675 1335,679 1356,682 L1368,688 L1356,694 C1335,697 1302,701 1283,701 C1276,701 1270,695 1270,688 C1270,681 1276,675 1283,675 Z"
             vectorEffect="non-scaling-stroke"
           />
           {showDorsalSpines && (
             <g data-dorsal-spine="thumb-l" pointerEvents="none">
-              <line x1="1286" y1="688" x2="1360" y2="688" stroke={faceFill} strokeWidth={2.8} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
+              <line x1="1283" y1="688" x2="1360" y2="688" stroke={faceFill} strokeWidth={2.8} strokeOpacity={0.95} vectorEffect="non-scaling-stroke" />
               <line x1="1315" y1="684" x2="1315" y2="692" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
               <line x1="1345" y1="685" x2="1345" y2="691" stroke={faceFill} strokeWidth={1.8} strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />
             </g>
@@ -1332,16 +1385,6 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             pointerEvents="none"
             vectorEffect="non-scaling-stroke"
           />
-        </g>
-        <g
-          transform={toMatrixAttr(svgMatrices.handL)}
-          fill={handStrainFillL}
-          data-thumb-lock-strain={thumbStrainL > 0.08 ? thumbStrainL.toFixed(2) : undefined}
-          stroke={segStroke('handL')}
-          strokeWidth={segStrokeWidth('handL')}
-          {...bindSegment('handL')}
-        >
-          <circle data-shape-id="wrist-l" cx="1283" cy="688" r="10" vectorEffect="non-scaling-stroke" />
         </g>
       </g>
 
@@ -1600,8 +1643,6 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             handle.id === 'swivelR' || handle.id === 'swivelL'
               ? (joint.shoulderSwivelPressureRatio ?? 0)
               : 0;
-          const thumbLockStrainRatio =
-            0;
           const neckTensionMix =
             neckCollarPressureRatio > 0
               ? Math.min(1, Math.pow(neckCollarPressureRatio, 0.72))
@@ -1610,11 +1651,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             shoulderSwivelPressureRatio > 0
               ? Math.min(1, Math.pow(shoulderSwivelPressureRatio, 0.72))
               : 0;
-          const thumbTensionMix =
-            thumbLockStrainRatio > 0
-              ? Math.min(1, Math.pow(thumbLockStrainRatio, 0.68))
-              : 0;
-          const strainMix = Math.max(neckTensionMix, swivelTensionMix, thumbTensionMix);
+          const strainMix = Math.max(neckTensionMix, swivelTensionMix);
           const isCollarResisting = collarSnapState === 'resisting';
           const isCollarSnapped = collarSnapState === 'snapped';
 
@@ -1668,11 +1705,6 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                   ? shoulderSwivelPressureRatio.toFixed(2)
                   : undefined
               }
-              data-thumb-lock-pressure={
-                handle.id === 'thumbTipR' || handle.id === 'thumbTipL'
-                  ? thumbLockStrainRatio.toFixed(2)
-                  : undefined
-              }
               data-loin-stretch={
                 handle.id === 'pelvis'
                   ? (joint.loinStretchRatio ?? 0).toFixed(2)
@@ -1680,10 +1712,45 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               }
               transform={`translate(${handle.x}, ${handle.y}) scale(${1 / zoom})`}
               onPointerEnter={() => {
-                setHoveredJointId(handle.id);
-                onHoverJoint?.(handle.id);
+                const stack = jointHandles
+                  .filter((h) => Math.hypot(h.x - handle.x, h.y - handle.y) < 20)
+                  .map((h) => h.id)
+                  .sort();
+                if (hoverStackRef.current.timerId !== null) {
+                  window.clearInterval(hoverStackRef.current.timerId);
+                  hoverStackRef.current.timerId = null;
+                }
+                if (stack.length > 1) {
+                  hoverStackRef.current.stackIds = stack;
+                  hoverStackRef.current.currentIndex = 1; // 2nd one!
+                  const activeId = stack[1];
+                  setHoveredJointId(activeId);
+                  onHoverJoint?.(activeId);
+
+                  if (stack.length > 2) {
+                    hoverStackRef.current.timerId = window.setInterval(() => {
+                      const st = hoverStackRef.current;
+                      if (st.stackIds.length > 1) {
+                        st.currentIndex = (st.currentIndex + 1) % st.stackIds.length;
+                        const nextId = st.stackIds[st.currentIndex];
+                        setHoveredJointId(nextId);
+                        onHoverJoint?.(nextId);
+                      }
+                    }, 750);
+                  }
+                } else {
+                  hoverStackRef.current.stackIds = [handle.id];
+                  hoverStackRef.current.currentIndex = 0;
+                  setHoveredJointId(handle.id);
+                  onHoverJoint?.(handle.id);
+                }
               }}
               onPointerLeave={() => {
+                if (hoverStackRef.current.timerId !== null) {
+                  window.clearInterval(hoverStackRef.current.timerId);
+                  hoverStackRef.current.timerId = null;
+                }
+                hoverStackRef.current.stackIds = [];
                 setHoveredJointId(null);
                 onHoverJoint?.(null);
               }}
@@ -1698,7 +1765,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                   : 'pointer',
               }}
             >
-              <circle r={6.5} fill="transparent" />
+              <circle r={6.5 * hitRadiusMultiplier} fill="transparent" />
               {/* Subtle translucent halo on IK/selected/hovered/strained joints */}
               {(isSelected ||
                 isHovered ||
@@ -1882,57 +1949,6 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           );
         })()}
 
-        {/* Pain-compliance radiating bursts when a thumb is grabbed/twisted */}
-        {(['R', 'L'] as const).map((side) => {
-          const strain = side === 'R' ? thumbStrainR : thumbStrainL;
-          if (strain <= 0.04) return null;
-          const thumb = computedJoints[side === 'R' ? 'thumbR' : 'thumbL'];
-          const tip = computedJoints[side === 'R' ? 'thumbTipR' : 'thumbTipL'];
-          const cx = (thumb.x + tip.x) * 0.5;
-          const cy = (thumb.y + tip.y) * 0.5;
-          const burstScale = 0.75 + strain * 0.55;
-          const opacity = Math.min(0.95, 0.28 + strain * 0.67);
-          const rays = [
-            { a: -138, r1: 8, r2: 22 },
-            { a: -96, r1: 9, r2: 25 },
-            { a: -42, r1: 8, r2: 21 },
-            { a: 36, r1: 8, r2: 22 },
-            { a: 94, r1: 9, r2: 24 },
-            { a: 146, r1: 8, r2: 20 },
-          ];
-          return (
-            <g
-              key={`thumb-lock-burst-${side}`}
-              data-thumb-lock-burst={side}
-              data-thumb-lock-strain={strain.toFixed(2)}
-              transform={`translate(${cx}, ${cy}) scale(${(1 / Math.max(0.45, zoom)) * burstScale})`}
-              pointerEvents="none"
-            >
-              {rays.map((ray, idx) => {
-                const rad = (ray.a * Math.PI) / 180;
-                const x1 = Math.cos(rad) * ray.r1;
-                const y1 = Math.sin(rad) * ray.r1;
-                const x2 = Math.cos(rad) * ray.r2;
-                const y2 = Math.sin(rad) * ray.r2;
-                return (
-                  <line
-                    key={idx}
-                    x1={x1.toFixed(2)}
-                    y1={y1.toFixed(2)}
-                    x2={x2.toFixed(2)}
-                    y2={y2.toFixed(2)}
-                    stroke={strainRed}
-                    strokeOpacity={opacity}
-                    strokeWidth={1.65}
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                );
-              })}
-            </g>
-          );
-        })}
-
         {/* Interactive Center Toggle Hinge ("knee") for the 2-bone hip bridge */}
         <g
           data-hip-toggle-dot="true"
@@ -2046,15 +2062,37 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         {!showDorsalSpines && (
           <g data-front-hand-overlay="true" pointerEvents="none">
             {(['R', 'L'] as const).map((side) => {
-              const handMatrix = svgMatrices[side === 'R' ? 'handR' : 'handL'];
-              const fingerMatrix = svgMatrices[side === 'R' ? 'fingerR' : 'fingerL'];
+              const handId: JointId = side === 'R' ? 'handR' : 'handL';
+              const fingerId: JointId = side === 'R' ? 'fingerR' : 'fingerL';
+              const handMatrix = svgMatrices[handId];
+              const fingerMatrix = svgMatrices[fingerId];
               return (
                 <g key={side}>
-                  <g transform={toMatrixAttr(handMatrix)} fill={bodyFill} stroke={faceFill} strokeWidth={2.2}>
-                    <circle cx="1283" cy="688" r="10" vectorEffect="non-scaling-stroke" />
+                  <g
+                    transform={toMatrixAttr(handMatrix)}
+                    fill={bodyFill}
+                    stroke={segStroke(handId)}
+                    strokeWidth={segStrokeWidth(handId)}
+                    strokeOpacity={segStrokeOpacity(handId)}
+                  >
+                    <circle cx="1283" cy="688" r="15" vectorEffect="non-scaling-stroke" />
+                    <path
+                      d="M1272,688 C1274,672 1282,668 1296,668 C1312,668 1322,676 1322,688 C1322,700 1312,708 1296,708 C1282,708 1274,704 1272,688 Z"
+                      vectorEffect="non-scaling-stroke"
+                    />
                   </g>
-                  <g transform={toMatrixAttr(fingerMatrix)} fill={bodyFill} stroke={faceFill} strokeWidth={2.2}>
-                    <path d="M1280,688 C1284,680 1292,676 1305,677 L1392,681 L1405,688 L1392,695 L1305,699 C1292,700 1284,696 1280,688 Z" vectorEffect="non-scaling-stroke" />
+                  <g
+                    transform={toMatrixAttr(fingerMatrix)}
+                    fill={bodyFill}
+                    stroke={segStroke(fingerId)}
+                    strokeWidth={segStrokeWidth(fingerId)}
+                    strokeOpacity={segStrokeOpacity(fingerId)}
+                  >
+                    <circle cx="1283" cy="688" r="14" vectorEffect="non-scaling-stroke" />
+                    <path
+                      d="M1283,674 C1305,674 1360,678 1392,681 L1405,688 L1392,695 C1360,698 1305,702 1283,702 C1275,702 1269,696 1269,688 C1269,680 1275,674 1283,674 Z"
+                      vectorEffect="non-scaling-stroke"
+                    />
                   </g>
                 </g>
               );

@@ -21,6 +21,8 @@ import {
   computeLaserBouncePath,
   computeBouncingFireballFrame,
   computeFigureRecoilFrame,
+  FACE_CANNON_TOTAL_FRAMES,
+  computeFaceCannonRecoilFrame,
   evaluateBurstCorrectionFrame,
   selectStrongestPoseFromWindow,
 } from './frameProjection.ts';
@@ -234,6 +236,69 @@ describe('finger laser pointer IK and 3-frame retraction + 2-frame inertia relea
     assert.equal(recoilFinal.frameNumber, 6);
     assert.equal(recoilFinal.isFinal, true);
     assert.equal(recoilFinal.recoilIntensity, 0);
+  });
+
+  it('recoils face orb cannon in opposite angle, bounces off ground, and returns in 4-6 frames', () => {
+    assert.ok(FACE_CANNON_TOTAL_FRAMES >= 4 && FACE_CANNON_TOTAL_FRAMES <= 6);
+    const base = poseWithAngles({ humerusR: 25, forearmR: -18 });
+    const rest = poseWithAngles({});
+    const restComputed = computeArmature(rest, DEFAULT_CANVAS_ORIGIN);
+    const groundY = Math.max(
+      restComputed.footR.y,
+      restComputed.footL.y,
+      restComputed.toeR.endY,
+      restComputed.toeL.endY
+    );
+
+    const rightFrames = [1, 2, 3, 4, 5].map((f) =>
+      computeFaceCannonRecoilFrame(
+        base,
+        rest,
+        { x: 1, y: 0 },
+        0.9,
+        groundY,
+        f,
+        DEFAULT_CANVAS_ORIGIN
+      )
+    );
+    // Shooting right recoils body leftward (opposite rootX & negative tilt)
+    assert.ok(rightFrames[0].armature.rootX < rest.rootX - 10);
+    assert.ok(rightFrames[0].armature.rootRotation < 0);
+    assert.equal(rightFrames[1].bouncedOnGround, true);
+    // Ground bounce lifts on frame 3 relative to peak compression on frame 2
+    assert.ok(rightFrames[2].armature.rootY < rightFrames[1].armature.rootY);
+
+    for (const frame of rightFrames) {
+      const c = computeArmature(frame.armature, DEFAULT_CANVAS_ORIGIN);
+      const lowestFoot = Math.max(c.footR.y, c.footL.y, c.toeR.endY, c.toeL.endY);
+      assert.ok(lowestFoot <= groundY + 0.5, `Foot clipped below ground on frame ${frame.frameNumber}`);
+    }
+
+    assert.equal(rightFrames[4].isFinal, true);
+    assert.deepEqual(rightFrames[4].armature, rest);
+
+    // Shooting left recoils body rightward (positive rootX & positive tilt) and preserves prior pose when snapback is off
+    const leftKick = computeFaceCannonRecoilFrame(
+      base,
+      base,
+      { x: -1, y: 0 },
+      0.9,
+      groundY,
+      1,
+      DEFAULT_CANVAS_ORIGIN
+    );
+    assert.ok(leftKick.armature.rootX > base.rootX + 10);
+    assert.ok(leftKick.armature.rootRotation > 0);
+    const holdFinal = computeFaceCannonRecoilFrame(
+      base,
+      base,
+      { x: -1, y: 0 },
+      0.9,
+      groundY,
+      FACE_CANNON_TOTAL_FRAMES,
+      DEFAULT_CANVAS_ORIGIN
+    );
+    assert.deepEqual(holdFinal.armature, base);
   });
 });
 

@@ -1,6 +1,7 @@
 import { JOINT_SPEC_MAP } from '../data/digitalRig';
 import { ArmatureState, ComputedJoint, JointId, Point2D } from '../types/rig';
 import {
+  computeArmature,
   createPosePreset,
   evaluateTransitionEasing,
   interpolateArmatures,
@@ -109,8 +110,6 @@ const ENERGY_JOINT_WEIGHTS: Partial<Record<JointId, number>> = {
   forearmL: 1.25,
   handR: 0.95,
   handL: 0.95,
-  thumbR: 0.85,
-  thumbL: 0.85,
   femurR: 1.35,
   femurL: 1.35,
   shinR: 1.15,
@@ -132,13 +131,9 @@ const DISTANCE_JOINT_KEYS: readonly JointId[] = [
   'humerusR',
   'forearmR',
   'handR',
-  'thumbR',
-  'fingerR',
   'humerusL',
   'forearmL',
   'handL',
-  'thumbL',
-  'fingerL',
   'femurR',
   'shinR',
   'footR',
@@ -156,7 +151,7 @@ function clamp01(v: number): number {
 }
 
 /**
- * Measures pose energy in [0..1] from angular deviation vs T-pose, magnetic/thumb strain,
+ * Measures pose energy in [0..1] from angular deviation vs T-pose, magnetic strain,
  * root/faceplate displacement, and release cursor velocity.
  */
 export function computePoseEnergy(
@@ -219,8 +214,6 @@ export function computePoseEnergy(
   let maxComputedStrain = 0;
   if (computedJoints) {
     maxComputedStrain = Math.max(
-      computedJoints.thumbR?.thumbLockStrainRatio ?? 0,
-      computedJoints.thumbL?.thumbLockStrainRatio ?? 0,
       computedJoints.neck?.neckCollarPressureRatio ?? 0,
       computedJoints.swivelR?.shoulderSwivelPressureRatio ?? 0,
       computedJoints.swivelL?.shoulderSwivelPressureRatio ?? 0,
@@ -1307,4 +1300,179 @@ export function computeFigureRecoilFrame(
     isFinal: f === 6,
   };
 }
+
+export const FACE_CANNON_TOTAL_FRAMES = 5;
+export const FACE_CANNON_FRAME_DURATION_MS = 68;
+
+export interface FaceCannonRecoilFrame {
+  frameNumber: 1 | 2 | 3 | 4 | 5;
+  armature: ArmatureState;
+  recoilIntensity: number;
+  bouncedOnGround: boolean;
+  isFinal: boolean;
+}
+
+/**
+ * 5-frame cannon recoil for faceplate orb release (within 4-6 frames):
+ * - Frame 1: Immediate cannon kick in the opposite vector of the orb shot.
+ * - Frame 2: Peak opposite recoil + ground compression/impact at `groundY`.
+ * - Frame 3: Ground bounce rebound back upward & toward `targetArmature`.
+ * - Frame 4: Rapid dampened return settle near `targetArmature`.
+ * - Frame 5: Exact clean return to `targetArmature` (T-pose if snapback is ON, or prior pose if OFF).
+ */
+export function computeFaceCannonRecoilFrame(
+  fromArmature: ArmatureState,
+  targetArmature: ArmatureState,
+  aimVector: Point2D,
+  power: number,
+  groundY: number,
+  frameNumber: number,
+  canvasOrigin: Point2D
+): FaceCannonRecoilFrame {
+  const f = Math.max(1, Math.min(FACE_CANNON_TOTAL_FRAMES, Math.round(frameNumber))) as
+    | 1
+    | 2
+    | 3
+    | 4
+    | 5;
+
+  if (f === FACE_CANNON_TOTAL_FRAMES) {
+    return {
+      frameNumber: 5,
+      armature: structuredClone(targetArmature),
+      recoilIntensity: 0,
+      bouncedOnGround: false,
+      isFinal: true,
+    };
+  }
+
+  const aimLen = Math.hypot(aimVector.x, aimVector.y);
+  const ax = aimLen > 1e-4 ? aimVector.x / aimLen : 1;
+  const ay = aimLen > 1e-4 ? aimVector.y / aimLen : 0;
+  const rx = -ax;
+  const ry = -ay;
+  const horizontalSign = Math.abs(rx) > 0.08 ? rx : -1;
+  const mag = Math.max(0.28, Math.min(1, Number.isFinite(power) ? power : 0.7));
+
+  const keyframes: Record<
+    1 | 2 | 3 | 4,
+    {
+      blendToTarget: number;
+      recoilScale: number;
+      bounceLiftY: number;
+      kneeBend: number;
+      intensity: number;
+    }
+  > = {
+    1: {
+      blendToTarget: 0.1,
+      recoilScale: 0.85,
+      bounceLiftY: 16,
+      kneeBend: 0.48,
+      intensity: 0.85,
+    },
+    2: {
+      blendToTarget: 0.28,
+      recoilScale: 1.0,
+      bounceLiftY: 36,
+      kneeBend: 0.92,
+      intensity: 1.0,
+    },
+    3: {
+      blendToTarget: 0.62,
+      recoilScale: 0.24,
+      bounceLiftY: -44,
+      kneeBend: 0.0,
+      intensity: 0.48,
+    },
+    4: {
+      blendToTarget: 0.88,
+      recoilScale: -0.14,
+      bounceLiftY: 8,
+      kneeBend: 0.22,
+      intensity: 0.18,
+    },
+  };
+
+  const k = keyframes[f];
+  const base = interpolateArmatures(fromArmature, targetArmature, k.blendToTarget);
+  const baseWorldPelvis = computeArmature(base, canvasOrigin).pelvis;
+  const nextJoints = { ...base.joints };
+  const addLocal = (id: JointId, deg: number) => {
+    const rt = nextJoints[id];
+    if (rt && rt.mode !== 'PIN' && rt.physicsMode !== 'rigid') {
+      nextJoints[id] = { ...rt, localAngle: rt.localAngle + deg };
+    }
+  };
+
+  const s = k.recoilScale * mag;
+  addLocal('lumbar', horizontalSign * 13 * s);
+  addLocal('thorax', horizontalSign * 16 * s);
+  addLocal('neck', horizontalSign * 14 * s);
+  addLocal('head', horizontalSign * 18 * s);
+  addLocal('swivelR', horizontalSign * 14 * s);
+  addLocal('swivelL', horizontalSign * 14 * s);
+  addLocal('humerusR', (horizontalSign * 22 - 12 * Math.sign(k.recoilScale || 1)) * mag);
+  addLocal('humerusL', (horizontalSign * 22 + 12 * Math.sign(k.recoilScale || 1)) * mag);
+  addLocal('forearmR', 20 * s);
+  addLocal('forearmL', -20 * s);
+
+  const bend = k.kneeBend * mag;
+  const rootTilt = horizontalSign * 10 * s;
+  addLocal('femurR', 26 * bend);
+  addLocal('femurL', -26 * bend);
+  addLocal('shinR', -52 * bend);
+  addLocal('shinL', 52 * bend);
+  // Keep feet roughly level against the floor while flexing knees and pitching pelvis
+  addLocal('footR', 26 * bend - rootTilt);
+  addLocal('footL', -26 * bend - rootTilt);
+
+  let candidate: ArmatureState = {
+    ...base,
+    isAnchorPinned: false,
+    rootX: baseWorldPelvis.x + rx * 52 * s,
+    rootY: baseWorldPelvis.y + (ry * 18 * Math.abs(k.recoilScale) + k.bounceLiftY) * mag,
+    rootRotation: base.rootRotation + rootTilt,
+    faceplateOffsetX: (base.faceplateOffsetX ?? 0) + rx * 14 * s,
+    faceplateOffsetY: (base.faceplateOffsetY ?? 0) + ry * 10 * s,
+    joints: nextJoints,
+  };
+
+  let computed = computeArmature(candidate, canvasOrigin);
+  let lowestFootY = Math.max(
+    computed.footR.y,
+    computed.footL.y,
+    computed.toeR.endY,
+    computed.toeL.endY
+  );
+  let bouncedOnGround = f === 2 || f === 3;
+
+  // Ensure Frame 2 reaches down to strike the ground before Frame 3 rebounds upward.
+  if (f === 2 && lowestFootY < groundY) {
+    const dropPx = groundY - lowestFootY;
+    candidate = { ...candidate, rootY: candidate.rootY + dropPx };
+    computed = computeArmature(candidate, canvasOrigin);
+    lowestFootY = Math.max(
+      computed.footR.y,
+      computed.footL.y,
+      computed.toeR.endY,
+      computed.toeL.endY
+    );
+  }
+
+  // Clamp at groundY so the whole body bounces off the floor instead of sinking below it.
+  if (lowestFootY > groundY) {
+    candidate = { ...candidate, rootY: candidate.rootY - (lowestFootY - groundY) };
+    bouncedOnGround = true;
+  }
+
+  return {
+    frameNumber: f,
+    armature: candidate,
+    recoilIntensity: k.intensity,
+    bouncedOnGround,
+    isFinal: false,
+  };
+}
+
 

@@ -1,4 +1,5 @@
 import { TaffyEngine } from './components/TaffyEngine';
+import { useViewportSensor } from './utils/viewportSensor';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Anchor,
@@ -7,6 +8,7 @@ import {
   Minus,
   Moon,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -48,10 +50,13 @@ import {
   SIM_FRAMES_PER_PROJECTED,
   SIM_FRAME_MS,
   EnergyBurstVisualFrame,
+  FACE_CANNON_FRAME_DURATION_MS,
+  FACE_CANNON_TOTAL_FRAMES,
   FINGER_LASER_RELEASE_DURATION_MS,
   FINGER_LASER_TOTAL_FRAMES,
   PoseFrame60,
   computeEnergyBurstVisualFrame,
+  computeFaceCannonRecoilFrame,
   computeFingerLaserReleaseFrame,
   computeTapeRipplePath,
   computePoseEnergy,
@@ -111,6 +116,7 @@ const SOLVER_LABELS: Record<RigSystemsConfig['solver'], string> = {
   ccd: 'CCD',
 };
 export default function App() {
+  const viewportProfile = useViewportSensor();
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
   const [viewportSize, setViewportSize] = useState({ width: 1440, height: 780 });
@@ -156,7 +162,8 @@ export default function App() {
   const introStageRef = useRef<IntroStage>(introStage);
   introStageRef.current = introStage;
   const [showHelp, setShowHelp] = useState(false);
-  const [showQuickGuide, setShowQuickGuide] = useState(true);
+  const helpButtonRef = useRef<HTMLButtonElement | null>(null);
+  const helpPanelRef = useRef<HTMLElement | null>(null);
   const [isDraggingFaceplate, setIsDraggingFaceplate] = useState(false);
   const isDraggingFaceplateRef = useRef(false);
   const isDraggingFingerPromptRef = useRef(false);
@@ -219,8 +226,13 @@ export default function App() {
   const [fingerLaserVisual, setFingerLaserVisual] = useState<FingerLaserVisualState | null>(null);
   const [recoilFrame, setRecoilFrame] = useState(0);
   const [showDualLaserCalibration, setShowDualLaserCalibration] = useState(false);
+  const [snapback, setSnapback] = useState(true);
+  const snapbackRef = useRef(snapback);
+  snapbackRef.current = snapback;
   const poseFileInputRef = useRef<HTMLInputElement | null>(null);
   const fingerLaserAnimRef = useRef<number | null>(null);
+  const faceCannonAnimRef = useRef<number | null>(null);
+  const jsonFocusSnapshotRef = useRef<string | null>(null);
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
   const historyRef = useRef<ArmatureState[]>([]);
   const redoHistoryRef = useRef<ArmatureState[]>([]);
@@ -253,6 +265,20 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
+  useEffect(() => {
+    if (!showHelp) return;
+    const handlePointerDownOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (helpPanelRef.current?.contains(target)) return;
+      if (helpButtonRef.current?.contains(target)) return;
+      setShowHelp(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDownOutside, true);
+    return () => window.removeEventListener('pointerdown', handlePointerDownOutside, true);
+  }, [showHelp]);
+
+  const settleTimer = useRef<number | undefined>(undefined);
   const cancelPoseTransition = useCallback(() => {
     setRecoilFrame(0);
     if (transitionRef.current) {
@@ -263,6 +289,11 @@ export default function App() {
     if (fingerLaserAnimRef.current !== null) {
       cancelAnimationFrame(fingerLaserAnimRef.current);
       fingerLaserAnimRef.current = null;
+      setIsPoseTransitioning(false);
+    }
+    if (faceCannonAnimRef.current !== null) {
+      cancelAnimationFrame(faceCannonAnimRef.current);
+      faceCannonAnimRef.current = null;
       setIsPoseTransitioning(false);
     }
     setFingerLaserVisual(null);
@@ -657,15 +688,29 @@ export default function App() {
     (
       fromArmature: ArmatureState,
       targetArmature: ArmatureState,
-      laserRelease: NonNullable<DragEndReleaseInfo['laserRelease']>
+      laserRelease: NonNullable<DragEndReleaseInfo['laserRelease']>,
+      snapToTPose: boolean = true
     ) => {
       cancelPoseTransition();
+      const finish = () => {
+        fingerLaserAnimRef.current = null;
+        setIsPoseTransitioning(false);
+        setFingerLaserVisual(null);
+        setRecoilFrame(0);
+        setTransitionTelemetry(null);
+        if (snapToTPose) {
+          engine.resetToTPose({ preserveConstraints: true });
+        } else {
+          engine.setArmature(targetArmature, null);
+        }
+      };
+
       const reducedMotion =
         typeof window !== 'undefined' &&
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reducedMotion) {
-        engine.resetToTPose({ preserveConstraints: true });
+        finish();
         return;
       }
 
@@ -678,12 +723,7 @@ export default function App() {
       const step = (now: number) => {
         const elapsedMs = Math.max(0, now - startMs);
         if (elapsedMs >= FINGER_LASER_RELEASE_DURATION_MS) {
-          fingerLaserAnimRef.current = null;
-          setIsPoseTransitioning(false);
-          setFingerLaserVisual(null);
-          setRecoilFrame(0);
-          setTransitionTelemetry(null);
-          engine.resetToTPose({ preserveConstraints: true });
+          finish();
           return;
         }
 
@@ -740,6 +780,89 @@ export default function App() {
     [cancelPoseTransition, engine]
   );
 
+  const animateFaceCannonRecoil = useCallback(
+    (
+      fromArmature: ArmatureState,
+      targetArmature: ArmatureState,
+      faceplateRelease: NonNullable<DragEndReleaseInfo['faceplateRelease']>,
+      resetToTPoseOnFinish: boolean
+    ) => {
+      cancelPoseTransition();
+      const finish = () => {
+        faceCannonAnimRef.current = null;
+        setIsPoseTransitioning(false);
+        setRecoilFrame(0);
+        setTransitionTelemetry(null);
+        if (resetToTPoseOnFinish) {
+          engine.resetToTPose({ preserveConstraints: true });
+        } else {
+          engine.setArmature(targetArmature, null);
+        }
+      };
+
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion) {
+        finish();
+        return;
+      }
+
+      setIsPoseTransitioning(true);
+      const totalDurationMs = FACE_CANNON_TOTAL_FRAMES * FACE_CANNON_FRAME_DURATION_MS;
+      const groundY =
+        engine.getConstraints().pressurePlateY ?? engine.getConstraints().groundY;
+      const startMs = performance.now();
+      let lastFrameApplied = 1;
+
+      const applyFrame = (frameNumber: 1 | 2 | 3 | 4 | 5) => {
+        const frame = computeFaceCannonRecoilFrame(
+          fromArmature,
+          targetArmature,
+          faceplateRelease.aimVector,
+          faceplateRelease.power,
+          groundY,
+          frameNumber,
+          DEFAULT_CANVAS_ORIGIN
+        );
+        engine.setArmature(frame.armature, null);
+        setRecoilFrame(frame.frameNumber);
+        setTransitionTelemetry({
+          simFrame: frame.frameNumber * SIM_FRAMES_PER_PROJECTED,
+          projectedFrame: frame.frameNumber,
+          sourceOffset: 0,
+        });
+      };
+
+      applyFrame(1);
+
+      const step = (now: number) => {
+        const elapsedMs = Math.max(0, now - startMs);
+        if (elapsedMs >= totalDurationMs) {
+          finish();
+          return;
+        }
+        const frameIdx = Math.min(
+          FACE_CANNON_TOTAL_FRAMES,
+          Math.floor(elapsedMs / FACE_CANNON_FRAME_DURATION_MS) + 1
+        ) as 1 | 2 | 3 | 4 | 5;
+        if (frameIdx !== lastFrameApplied) {
+          lastFrameApplied = frameIdx;
+          applyFrame(frameIdx);
+          if (frameIdx >= FACE_CANNON_TOTAL_FRAMES) {
+            finish();
+            return;
+          }
+        }
+        faceCannonAnimRef.current = requestAnimationFrame(step);
+      };
+
+      faceCannonAnimRef.current = requestAnimationFrame(step);
+    },
+    [cancelPoseTransition, engine]
+  );
+
   const handleElastiHoseSnap = useCallback(
     (releaseInfo?: DragEndReleaseInfo) => {
       if (introStageRef.current === 'welcomed') {
@@ -747,9 +870,6 @@ export default function App() {
         if (!cameraRef.current.userEdited) {
           fitSymmetricalView(viewportSizeRef.current);
         }
-      }
-      if (engine.getConstraints().pressurePlateY !== undefined) {
-        engine.setConstraints({ pressurePlateY: undefined });
       }
       commitPoseHistory();
       const currentArmature = releaseInfo?.armature ?? engine.getArmature();
@@ -771,13 +891,20 @@ export default function App() {
         engine.setArmature(currentArmature, null);
         return;
       }
-      let target = createPosePreset('tpose', {
+
+      const shouldSnapBack = snapbackRef.current;
+      if (shouldSnapBack && engine.getConstraints().pressurePlateY !== undefined) {
+        engine.setConstraints({ pressurePlateY: undefined });
+      }
+
+      const canonicalTPose = createPosePreset('tpose', {
         ...currentArmature,
         rootX: DEFAULT_CANVAS_ORIGIN.x,
         rootY: DEFAULT_CANVAS_ORIGIN.y,
         isAnchorPinned: true,
         hipToggleSign: 1,
       });
+      const targetArmature = shouldSnapBack ? canonicalTPose : currentArmature;
 
       if (releaseInfo?.faceplateRelease) {
         const shot = releaseInfo.faceplateRelease;
@@ -786,7 +913,12 @@ export default function App() {
       }
 
       if (releaseInfo?.laserRelease) {
-        animateFingerLaserRelease(currentArmature, target, releaseInfo.laserRelease);
+        animateFingerLaserRelease(
+          currentArmature,
+          targetArmature,
+          releaseInfo.laserRelease,
+          shouldSnapBack
+        );
         return;
       }
 
@@ -796,6 +928,7 @@ export default function App() {
     },
     [
       animateArmatureTo,
+      animateFaceCannonRecoil,
       animateFingerLaserRelease,
       commitPoseHistory,
       engine,
@@ -812,8 +945,21 @@ export default function App() {
   }, [handleElastiHoseSnap]);
 
   const handleResetTPose = useCallback(() => {
-    handleElastiHoseSnap();
-  }, [handleElastiHoseSnap]);
+    preservedPoseRef.current = null;
+    preservedReleaseRef.current = null;
+    if (engine.getConstraints().pressurePlateY !== undefined) {
+      engine.setConstraints({ pressurePlateY: undefined });
+    }
+    commitPoseHistory();
+    const canonicalTPose = createPosePreset('tpose', {
+      ...engine.getArmature(),
+      rootX: DEFAULT_CANVAS_ORIGIN.x,
+      rootY: DEFAULT_CANVAS_ORIGIN.y,
+      isAnchorPinned: true,
+      hipToggleSign: 1,
+    });
+    animateArmatureTo(canonicalTPose, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
+  }, [animateArmatureTo, commitPoseHistory, engine]);
 
   const handleUpdateRigSystems = useCallback(
     (patch: Partial<RigSystemsConfig>) => {
@@ -1456,7 +1602,7 @@ export default function App() {
   }, [introStage, planquetteName, handleSubmitPyrsonName]);
 
   const readTaffyPose = useCallback(() => engine.getArmature(), [engine]);
-  const liveJSON = useMemo(() => jsonDraft === null ? serializePose(pose.armature) : jsonDraft, [pose.armature, jsonDraft]);
+  const liveJSON = useMemo(() => (jsonDraft === null ? serializePose(pose.armature, false) : jsonDraft), [pose.armature, jsonDraft]);
   const dualLaserVisual: DualLaserVisualState | null =
     introStage === 'input_name' && showDualLaserCalibration
       ? {
@@ -1587,6 +1733,22 @@ export default function App() {
             <span>{constraints.showDorsalSpines ?? false ? 'Back' : 'Front'}</span>
           </button>
 
+          <button
+            type="button"
+            aria-pressed={snapback}
+            data-testid="button-toggle-snapback"
+            onClick={() => setSnapback((prev) => !prev)}
+            title="Toggle elastic snapback to T-Pose on release"
+            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              snapback
+                ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
+            }`}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Snapback</span>
+          </button>
+
           <span
             data-testid="pose-diagnostics"
             title="Live pose energy and constraint diagnostics"
@@ -1626,7 +1788,16 @@ export default function App() {
             <span className="hidden sm:inline">{darkMode ? 'Light' : 'Dark'}</span>
           </button>
 
+          <div
+            title={`Active Viewport Mode: ${viewportProfile.deviceType.toUpperCase()} (${viewportProfile.width}x${viewportProfile.height})`}
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded-[2px] bg-[#1D1026]/80 border border-[#EBE0F5]/10 text-[10px] font-vera text-[#A78BFA]"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
+            <span className="capitalize">{viewportProfile.deviceType}</span>
+          </div>
+
           <button
+            ref={helpButtonRef}
             type="button"
             aria-expanded={showHelp}
             data-testid="button-toggle-help"
@@ -1713,9 +1884,10 @@ export default function App() {
 
         {showChrome && showHelp && (
           <aside
+            ref={helpPanelRef}
             data-testid="help-panel"
             aria-label="Pose Studio Help"
-            className="absolute top-3 right-3 z-30 w-[min(360px,calc(100vw-24px))] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/95 text-[#FAF6FF] shadow-lg backdrop-blur-sm"
+            className="absolute top-2 right-3 sm:right-6 z-30 w-[min(360px,calc(100vw-24px))] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/95 text-[#FAF6FF] shadow-lg backdrop-blur-sm"
           >
             <div className="px-3.5 py-2.5 border-b border-[#EBE0F5]/18 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1736,107 +1908,96 @@ export default function App() {
             </div>
             <dl className="px-3.5 py-3 space-y-2.5 font-vera text-[11.5px] leading-relaxed">
               <div>
-                <dt className="font-bold text-[#6EE7B7]">Joints &amp; Limbs</dt>
+                <dt className="font-bold text-[#6EE7B7]">Hands, Fingers &amp; Thumbs</dt>
                 <dd className="text-[#E9DFF3]">
-                  Drag any green joint dot or limb segment to pose with IK or FK.
+                  Drag a wrist dot for arm IK, the palm to rotate the whole hand, the finger blade to rotate independently, or the thumb (couples partner past 90°).
                 </dd>
               </div>
               <div>
-                <dt className="font-bold text-[#6EE7B7]">Faceplate Spotlight</dt>
+                <dt className="font-bold text-[#6EE7B7]">Faceplate Cannon</dt>
                 <dd className="text-[#E9DFF3]">
-                  Hold and drag the faceplate to look; the warm halo absorbs into the faceplate before casting a green beam.
+                  Hold and drag the faceplate to charge and fire an orb; firing recoils opposite the shot, bounces off the ground, and returns in 5 frames.
                 </dd>
               </div>
               <div>
-                <dt className="font-bold text-[#6EE7B7]">Thumb Lock</dt>
+                <dt className="font-bold text-[#6EE7B7]">Snapback &amp; T-Pose</dt>
                 <dd className="text-[#E9DFF3]">
-                  Drag a thumb joint to rotate it outward from the finger; thumb tips are passive endpoints.
+                  Snapback defaults on in the top bar. Toggle it off to hold any pose across drags until you click T-Pose.
                 </dd>
               </div>
               <div>
-                <dt className="font-bold text-[#6EE7B7]">Energy Burst &amp; Projection</dt>
+                <dt className="font-bold text-[#6EE7B7]">Ground &amp; Weight Absorption</dt>
                 <dd className="text-[#E9DFF3]">
-                  Releasing a high-energy green pose fires an emerald energy burst that snaps back to T-Pose across strongest-pose 12 fps key projection.
+                  Drag the green ground line vertically: ankle anchors shift first with level feet, and toes absorb weight once ankles leave the ground.
                 </dd>
               </div>
               <div>
-                <dt className="font-bold text-[#6EE7B7]">Limits, Undo &amp; Ground</dt>
+                <dt className="font-bold text-[#6EE7B7]">Limits &amp; Undo</dt>
                 <dd className="text-[#E9DFF3]">
-                  Hold Shift while dragging to bypass limits. Press Cmd/Ctrl+Z to undo, or drag the green ground line vertically.
+                  Hold Shift while dragging for FK/bypass limits. Press Cmd/Ctrl+Z to undo.
                 </dd>
               </div>
             </dl>
           </aside>
         )}
 
-        {introStage === 'complete' && showQuickGuide && !showHelp && (
-          <div
-            data-testid="quick-help-banner"
-            className="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
-          >
-            <span className="font-vera text-[11.5px] text-[#F4EFF9] truncate">
-              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift bypasses limits
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowHelp(true)}
-              className="font-vera text-[11px] font-bold text-[#6EE7B7] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Full guide
-            </button>
-            <button
-              type="button"
-              aria-label="Dismiss quick guide"
-              onClick={() => setShowQuickGuide(false)}
-              className="p-0.5 text-[#D9CBE8] hover:text-white cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,96%)] flex flex-wrap items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
-          <label htmlFor="pose-json">JSON</label>
+        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(46rem,96%)] flex flex-wrap items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
+          <label htmlFor="pose-json" className="shrink-0">JSON</label>
           <textarea id="pose-json" ref={jsonField} rows={1} wrap="off" spellCheck={false}
-            className="min-w-20 flex-1 resize-none rounded-sm bg-[#302238] px-1 font-mono"
+            className="h-6 min-w-20 flex-1 resize-none overflow-hidden whitespace-nowrap rounded-sm bg-[#302238] px-1.5 py-0.5 font-mono text-[11px] leading-5 text-[#FAF6FF]"
             value={liveJSON}
-            onFocus={e => { setJsonDraft(e.currentTarget.value); e.currentTarget.select(); }}
+            onFocus={e => {
+              jsonFocusSnapshotRef.current = e.currentTarget.value;
+              setJsonDraft(e.currentTarget.value);
+              e.currentTarget.select();
+            }}
+            onBlur={() => {
+              if (
+                jsonDraft !== null &&
+                jsonFocusSnapshotRef.current !== null &&
+                jsonDraft === jsonFocusSnapshotRef.current
+              ) {
+                setJsonDraft(null);
+              }
+              jsonFocusSnapshotRef.current = null;
+            }}
             onChange={e => { setJsonDraft(e.target.value); setJsonNotice(''); }}
           />
-          <button onClick={async () => {
+          <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#6EE7B7]" onClick={async () => {
             try { await navigator.clipboard.writeText(liveJSON); setJsonNotice('Copied'); }
             catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Use Ctrl/Cmd+C'); }
           }}>Copy</button>
-          <button onClick={async () => {
+          <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#6EE7B7]" onClick={async () => {
             try { setJsonDraft(await navigator.clipboard.readText()); setJsonNotice('Ready to apply'); }
             catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Paste into the field'); }
           }}>Paste</button>
           {jsonDraft !== null && <>
-            <button onClick={() => {
+            <button type="button" className="shrink-0 cursor-pointer px-1 text-[#6EE7B7] hover:underline" onClick={() => {
               try { applyPoseText(jsonDraft); setJsonDraft(null); setJsonNotice('Applied'); }
               catch { setJsonNotice('Invalid pose JSON'); }
             }}>Apply</button>
-            <button onClick={() => { setJsonDraft(null); setJsonNotice(''); }}>Live</button>
+            <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#D8B4FE]" onClick={() => { setJsonDraft(null); setJsonNotice(''); }}>Live</button>
           </>}
           <button
             type="button"
             onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
             title="Export versioned Bitruvius JSON pose"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
           >Save</button>
           <button
             type="button"
             onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
             title="Export Lottie-compatible pose timeline"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
           >Lottie</button>
           <button
             type="button"
             onClick={() => poseFileInputRef.current?.click()}
             title="Import a Bitruvius JSON pose"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
           >Load</button>
           <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
-          <span role="status">{jsonNotice}</span>
+          {jsonNotice && <span role="status" className="shrink-0 text-[10px] text-[#6EE7B7]">{jsonNotice}</span>}
           <TaffyEngine readPose={readTaffyPose} />
         </div>
       </main>

@@ -25,3 +25,10 @@ test('Lottie export is versioned and contains every joint channel', () => {
 test('foreign pose files are rejected without a partial armature', () => {
   assert.throws(() => deserializePose('{"format":"other","version":1}'));
 });
+
+test('compact single-line pose JSON has no newlines and round-trips identically', () => {
+  const pose = createPosePreset('tpose');
+  const compact = serializePose(pose, false);
+  assert.equal(compact.includes('\n'), false);
+  assert.deepEqual(deserializePose(compact), pose);
+});
