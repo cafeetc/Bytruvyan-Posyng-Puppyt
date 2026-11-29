@@ -3097,8 +3097,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       ? [
           {
             side: dragState.side,
-            start: dragState.pinnedBoundaryWorld,
-            end: dragState.secondaryCursorWorld ?? dragState.laserDotWorld,
+            start:
+              computedJoints[dragState.side === 'R' ? 'fingerTipR' : 'fingerTipL'],
+            end: dragState.laserDotWorld,
             dotOpacity: 1,
           },
         ]
@@ -3185,7 +3186,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const faceplateSpotlightTarget =
     spotlightPhaseState.shootProgress > 0.005 ? spotlightBeam.target : navelCenter;
   const activePinVisual =
-    (dragState?.type === 'faceplate_look' || dragState?.type === 'finger_laser') &&
+    dragState?.type === 'faceplate_look' &&
     dragState.pinnedBoundaryWorld &&
     dragState.secondaryCursorWorld
       ? {
