@@ -425,3 +425,15 @@
     transition: none !important;
   }
 }
+
+[data-stage-viewport="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid rgba(65, 48, 70, 0.55);
+}
+
+[data-stage-viewport="true"][data-dark-mode="true"]::after {
+  border-color: rgba(225, 211, 235, 0.45);
+}
