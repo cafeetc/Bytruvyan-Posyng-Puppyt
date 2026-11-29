@@ -206,6 +206,8 @@ export interface BookStageCanvasProps {
   transitionTelemetry?: ProjectionTelemetry | null;
   showCanvasGuides?: boolean;
   onHoverJoint?: (id: JointId | null) => void;
+  hitRadiusMultiplier?: number;
+  isLowPerformance?: boolean;
 }
 
 const LIGHT_INK_OPACITY = {
@@ -398,6 +400,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   transitionTelemetry = null,
   showCanvasGuides = true,
   onHoverJoint,
+  hitRadiusMultiplier = 1,
+  isLowPerformance = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -3585,46 +3589,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                       strokeDasharray={idx === 4 ? undefined : '4 6'}
                       vectorEffect="non-scaling-stroke"
                     />
-                    <text
-                      x={originOffset.x - halfBand - 22}
-                      y={y + 6}
-                      textAnchor="end"
-                      fill={`rgba(${inkRgb}, 0.48)`}
-                      fontSize={16}
-                      fontFamily="Bitstream Vera Sans Mono, monospace"
-                    >
-                      {idx}H
-                    </text>
                   </g>
                 );
               })}
-            </g>
-          )}
-
-          {/* Archival Proportional Spec Caption */}
-          {isCover && (
-            <g pointerEvents="none">
-              <text
-                x={originOffset.x}
-                y={originOffset.y - canons.vitruvianCircleRadius - 24}
-                textAnchor="middle"
-                fill={`rgba(${inkRgb}, 0.62)`}
-                fontSize={20}
-                fontFamily="UMTypewriter, monospace"
-                letterSpacing="4"
-              >
-                BITRUVIUS · VITRUVIAN PROPORTIONAL RIG
-              </text>
-              <text
-                x={originOffset.x}
-                y={originOffset.y + canons.vitruvianCircleRadius + 30}
-                textAnchor="middle"
-                fill={`rgba(${inkRgb}, 0.56)`}
-                fontSize={17}
-                fontFamily="Bitstream Vera Sans Mono, monospace"
-              >
-                TORSO 1.25× HIPS · 1.00 PYX = 100 PX · R = 6.35 PYX
-              </text>
             </g>
           )}
 

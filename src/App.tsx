@@ -1,4 +1,5 @@
 import { TaffyEngine } from './components/TaffyEngine';
+import { useViewportSensor } from './utils/viewportSensor';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Anchor,
@@ -114,6 +115,7 @@ const SOLVER_LABELS: Record<RigSystemsConfig['solver'], string> = {
   ccd: 'CCD',
 };
 export default function App() {
+  const viewportProfile = useViewportSensor();
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
   const [viewportSize, setViewportSize] = useState({ width: 1440, height: 780 });
@@ -1790,6 +1792,14 @@ export default function App() {
             {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{darkMode ? 'Light' : 'Dark'}</span>
           </button>
+
+          <div
+            title={`Active Viewport Mode: ${viewportProfile.deviceType.toUpperCase()} (${viewportProfile.width}x${viewportProfile.height})`}
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded-[2px] bg-[#1D1026]/80 border border-[#EBE0F5]/10 text-[10px] font-vera text-[#A78BFA]"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
+            <span className="capitalize">{viewportProfile.deviceType}</span>
+          </div>
 
           <button
             ref={helpButtonRef}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   COLLAR_LINK_SCALE,
   REPO_FACE_PURPLE,
@@ -58,6 +58,8 @@ interface DigitalMannequinProps {
   onResetShoulderSwivelMagnet?: () => void;
   onPointerDownTorso: (e: React.PointerEvent<SVGGElement>, center: Point2D) => void;
   onHoverJoint?: (id: JointId | null) => void;
+  hitRadiusMultiplier?: number;
+  isLowPerformance?: boolean;
 }
 
 const DARK_MODE_BONE_GREEN = '#34D399';
@@ -139,12 +141,23 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   onResetShoulderSwivelMagnet,
   onPointerDownTorso,
   onHoverJoint,
+  hitRadiusMultiplier = 1,
+  isLowPerformance = false,
 }) => {
   const highEnergyCharge =
     poseEnergy >= HIGH_ENERGY_POSE_THRESHOLD
       ? Math.min(1, (poseEnergy - HIGH_ENERGY_POSE_THRESHOLD) / (1 - HIGH_ENERGY_POSE_THRESHOLD) * 0.7 + 0.3)
       : 0;
   const [hoveredJointId, setHoveredJointId] = useState<JointId | null>(null);
+  const hoverStackRef = useRef<{
+    stackIds: JointId[];
+    currentIndex: number;
+    timerId: number | null;
+  }>({
+    stackIds: [],
+    currentIndex: 0,
+    timerId: null,
+  });
   const selectedJoint = computedJoints[selectedJointId];
   const faceplateScale = Math.max(0.5, armature.joints.lip?.scaleWidth ?? 1);
   const faceplateRadiusPx = 30 * 0.85 * faceplateScale;
@@ -1699,10 +1712,45 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               }
               transform={`translate(${handle.x}, ${handle.y}) scale(${1 / zoom})`}
               onPointerEnter={() => {
-                setHoveredJointId(handle.id);
-                onHoverJoint?.(handle.id);
+                const stack = jointHandles
+                  .filter((h) => Math.hypot(h.x - handle.x, h.y - handle.y) < 20)
+                  .map((h) => h.id)
+                  .sort();
+                if (hoverStackRef.current.timerId !== null) {
+                  window.clearInterval(hoverStackRef.current.timerId);
+                  hoverStackRef.current.timerId = null;
+                }
+                if (stack.length > 1) {
+                  hoverStackRef.current.stackIds = stack;
+                  hoverStackRef.current.currentIndex = 1; // 2nd one!
+                  const activeId = stack[1];
+                  setHoveredJointId(activeId);
+                  onHoverJoint?.(activeId);
+
+                  if (stack.length > 2) {
+                    hoverStackRef.current.timerId = window.setInterval(() => {
+                      const st = hoverStackRef.current;
+                      if (st.stackIds.length > 1) {
+                        st.currentIndex = (st.currentIndex + 1) % st.stackIds.length;
+                        const nextId = st.stackIds[st.currentIndex];
+                        setHoveredJointId(nextId);
+                        onHoverJoint?.(nextId);
+                      }
+                    }, 750);
+                  }
+                } else {
+                  hoverStackRef.current.stackIds = [handle.id];
+                  hoverStackRef.current.currentIndex = 0;
+                  setHoveredJointId(handle.id);
+                  onHoverJoint?.(handle.id);
+                }
               }}
               onPointerLeave={() => {
+                if (hoverStackRef.current.timerId !== null) {
+                  window.clearInterval(hoverStackRef.current.timerId);
+                  hoverStackRef.current.timerId = null;
+                }
+                hoverStackRef.current.stackIds = [];
                 setHoveredJointId(null);
                 onHoverJoint?.(null);
               }}
@@ -1717,7 +1765,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                   : 'pointer',
               }}
             >
-              <circle r={6.5} fill="transparent" />
+              <circle r={6.5 * hitRadiusMultiplier} fill="transparent" />
               {/* Subtle translucent halo on IK/selected/hovered/strained joints */}
               {(isSelected ||
                 isHovered ||
