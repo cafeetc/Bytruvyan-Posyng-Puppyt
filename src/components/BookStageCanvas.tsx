@@ -2478,12 +2478,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             constrainLimits: bypassLimits ? false : rigSystems.softLimits,
           });
         }
-        dragRef.current = {
+        const nextFingerDrag = {
           ...activeDrag,
           laserDotWorld: liveCursor,
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
         };
+        dragRef.current = nextFingerDrag;
+        setActiveDrag(nextFingerDrag);
         if (dragSessionRef.current) {
           dragSessionRef.current.endArmature = resolvedArmature;
         }
