@@ -1,12 +1,23 @@
 import { TaffyEngine } from './components/TaffyEngine';
 import { useViewportSensor } from './utils/viewportSensor';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
-  Anchor,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ChangeEvent,
+} from 'react';
+import {
+  Contrast,
+  Crosshair,
+  Eraser,
   HelpCircle,
   Maximize2,
   Minus,
   Moon,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -91,6 +102,18 @@ import {
   formatSignedNum,
 } from './utils/proportions';
 import { deserializePose, serializeLottiePose, serializePose } from './utils/poseSerialization';
+import {
+  CustomSnapbackTarget,
+  captureSnapbackTarget,
+  isTPoseActiveOnScreen,
+  resolveSnapbackDestination,
+} from './utils/snapback';
+import {
+  PencilStroke,
+  loadPencilStrokes,
+  savePencilStrokes,
+} from './utils/pencilStrokes';
+import { INTRO_STAGE_OBJECTS } from './data/stageObjects';
 
 const INITIAL_PAGE: PageId = 'page-22';
 
@@ -118,9 +141,18 @@ export default function App() {
   const viewportProfile = useViewportSensor();
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
+  const [greyscaleMode, setGreyscaleMode] = useState(false);
+  const [colorActivationLevel, setColorActivationLevel] = useState(0);
+  const [pencilMode, setPencilMode] = useState(false);
+  const [fingerGunsMode, setFingerGunsMode] = useState(false);
+  const [pencilStrokes, setPencilStrokes] = useState<PencilStroke[]>(() => loadPencilStrokes());
   const [viewportSize, setViewportSize] = useState({ width: 1440, height: 780 });
   const viewportSizeRef = useRef(viewportSize);
   viewportSizeRef.current = viewportSize;
+
+  useEffect(() => {
+    savePencilStrokes(pencilStrokes);
+  }, [pencilStrokes]);
 
   const cursorXRef = useRef<HTMLSpanElement | null>(null);
   const cursorYRef = useRef<HTMLSpanElement | null>(null);
@@ -228,6 +260,10 @@ export default function App() {
   const [snapback, setSnapback] = useState(true);
   const snapbackRef = useRef(snapback);
   snapbackRef.current = snapback;
+  const [customSnapbackTarget, setCustomSnapbackTarget] =
+    useState<CustomSnapbackTarget | null>(null);
+  const customSnapbackTargetRef = useRef(customSnapbackTarget);
+  customSnapbackTargetRef.current = customSnapbackTarget;
   const poseFileInputRef = useRef<HTMLInputElement | null>(null);
   const fingerLaserAnimRef = useRef<number | null>(null);
   const faceCannonAnimRef = useRef<number | null>(null);
@@ -890,26 +926,30 @@ export default function App() {
         return;
       }
 
-      const shouldSnapBack = snapbackRef.current;
-      if (shouldSnapBack && engine.getConstraints().pressurePlateY !== undefined) {
-        engine.setConstraints({ pressurePlateY: undefined });
-      }
-
-      const canonicalTPose = createPosePreset('tpose', {
-        ...currentArmature,
-        rootX: DEFAULT_CANVAS_ORIGIN.x,
-        rootY: DEFAULT_CANVAS_ORIGIN.y,
-        isAnchorPinned: true,
-        hipToggleSign: 1,
+      const {
+        shouldSnapBack,
+        shouldResetToTPose,
+        targetArmature,
+        targetPressurePlateY,
+      } = resolveSnapbackDestination({
+        snapbackEnabled: snapbackRef.current,
+        customTarget: customSnapbackTargetRef.current,
+        currentArmature,
+        canvasOrigin: DEFAULT_CANVAS_ORIGIN,
       });
-      const targetArmature = shouldSnapBack ? canonicalTPose : currentArmature;
+      if (shouldSnapBack) {
+        const currentPlateY = engine.getConstraints().pressurePlateY;
+        if (currentPlateY !== targetPressurePlateY) {
+          engine.setConstraints({ pressurePlateY: targetPressurePlateY });
+        }
+      }
 
       if (releaseInfo?.faceplateRelease) {
         animateFaceCannonRecoil(
           currentArmature,
           targetArmature,
           releaseInfo.faceplateRelease,
-          shouldSnapBack
+          shouldResetToTPose
         );
         return;
       }
@@ -919,7 +959,7 @@ export default function App() {
           currentArmature,
           targetArmature,
           releaseInfo.laserRelease,
-          shouldSnapBack
+          shouldResetToTPose
         );
         return;
       }
@@ -929,7 +969,12 @@ export default function App() {
         return;
       }
 
-      animateArmatureTo(canonicalTPose, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
+      animateArmatureTo(
+        targetArmature,
+        ELASTI_HOSE_TRANSITION_MS,
+        shouldResetToTPose ? 'tpose' : null,
+        'elastic'
+      );
     },
     [
       animateArmatureTo,
@@ -952,6 +997,8 @@ export default function App() {
   const handleResetTPose = useCallback(() => {
     preservedPoseRef.current = null;
     preservedReleaseRef.current = null;
+    setCustomSnapbackTarget(null);
+    customSnapbackTargetRef.current = null;
     if (engine.getConstraints().pressurePlateY !== undefined) {
       engine.setConstraints({ pressurePlateY: undefined });
     }
@@ -965,6 +1012,23 @@ export default function App() {
     });
     animateArmatureTo(canonicalTPose, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
   }, [animateArmatureTo, commitPoseHistory, engine]);
+
+  const handleDoubleClickSnapback = useCallback(() => {
+    const captured = captureSnapbackTarget(
+      engine.getArmature(),
+      engine.getConstraints(),
+      DEFAULT_CANVAS_ORIGIN
+    );
+    if (!captured.activated || !captured.target) {
+      return;
+    }
+    preservedPoseRef.current = null;
+    preservedReleaseRef.current = null;
+    setCustomSnapbackTarget(captured.target);
+    customSnapbackTargetRef.current = captured.target;
+    setSnapback(true);
+    snapbackRef.current = true;
+  }, [engine]);
 
   const handleUpdateRigSystems = useCallback(
     (patch: Partial<RigSystemsConfig>) => {
@@ -1057,6 +1121,11 @@ export default function App() {
       if (e.key === '?' && (introStageRef.current === 'welcomed' || introStageRef.current === 'complete')) {
         e.preventDefault();
         setShowHelp((prev) => !prev);
+        return;
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setPencilMode((prev) => !prev);
         return;
       }
       if (e.key === 'ArrowLeft' && e.shiftKey) {
@@ -1636,8 +1705,25 @@ export default function App() {
     fitSymmetricalView(viewportSizeRef.current);
   }, [fitSymmetricalView]);
 
+  const tPoseActive = useMemo(
+    () => isTPoseActiveOnScreen(pose.armature, constraints, DEFAULT_CANVAS_ORIGIN),
+    [constraints, pose.armature]
+  );
+
   return (
-    <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden">
+    <div
+      className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden"
+      style={{ '--studio-color-activation': colorActivationLevel.toFixed(2) } as CSSProperties}
+      data-greyscale-mode={greyscaleMode ? 'true' : 'false'}
+      data-color-activation={colorActivationLevel.toFixed(2)}
+      data-pencil-mode={pencilMode ? 'true' : 'false'}
+      data-finger-guns-mode={fingerGunsMode ? 'true' : 'false'}
+      data-pencil-stroke-count={pencilStrokes.length}
+      data-stage-object-count={INTRO_STAGE_OBJECTS.length}
+      data-snapback-enabled={snapback ? 'true' : 'false'}
+      data-snapback-target={customSnapbackTarget ? 'pose' : 'tpose'}
+      data-tpose-active={tPoseActive ? 'true' : 'false'}
+    >
       {/* Top Control Bar — Hidden during initial intro, slides down when welcomed */}
       <header
         data-chrome-visible={showChrome ? 'true' : 'false'}
@@ -1705,24 +1791,6 @@ export default function App() {
 
           <button
             type="button"
-            aria-pressed={constraints.floorSnap}
-            data-testid="button-toggle-floor-snap"
-            onClick={() =>
-              handleUpdateRigSystems({ floorSnap: !constraints.floorSnap })
-            }
-            title="Toggle ground floor snap constraint"
-            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              constraints.floorSnap
-                ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
-                : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
-            }`}
-          >
-            <Anchor className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Floor Snap</span>
-          </button>
-
-          <button
-            type="button"
             aria-pressed={constraints.showDorsalSpines ?? false}
             data-testid="button-toggle-spines"
             onClick={() =>
@@ -1742,24 +1810,39 @@ export default function App() {
             type="button"
             aria-pressed={snapback}
             data-testid="button-toggle-snapback"
+            data-snapback-mode={customSnapbackTarget ? 'pose' : 'tpose'}
+            data-can-capture-snapback={!tPoseActive ? 'true' : 'false'}
             onClick={() => setSnapback((prev) => !prev)}
-            title="Toggle elastic snapback to T-Pose on release"
+            onDoubleClick={handleDoubleClickSnapback}
+            title={
+              !tPoseActive
+                ? 'Click to toggle snapback · Double-click to snapback to current pose'
+                : 'Click to toggle snapback · Make any pose change from T-Pose to double-click capture'
+            }
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               snapback
-                ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
+                ? customSnapbackTarget
+                  ? 'bg-[#2C143B] border-[#A855F7]/70 text-[#FAF6FF]'
+                  : 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
             }`}
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Snapback</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${customSnapbackTarget && snapback ? 'text-[#D8B4FE]' : ''}`} />
+            <span className="hidden sm:inline">
+              {customSnapbackTarget ? 'Snapback · Pose' : 'Snapback'}
+            </span>
           </button>
 
           <span
             data-testid="pose-diagnostics"
-            title="Live pose energy and constraint diagnostics"
+            title="Live pose energy and ground contact diagnostics"
             className="hidden xl:inline font-typewriter text-[9px] text-[#9F8EAA] tabular-nums"
           >
-            E:{Math.round(computePoseEnergy(engine.getArmature()).normalized * 100)}% · {constraints.floorSnap ? 'GROUND' : 'FREE'}
+            E:{Math.round(computePoseEnergy(engine.getArmature()).normalized * 100)}% ·{' '}
+            {snapshot.groundContact.groundedFootCount > 0 ||
+            snapshot.groundContact.groundedBodyContact
+              ? 'GROUND'
+              : 'AIR'}
           </span>
 
           <span className="h-4 w-px bg-[#EBE0F5]/14 mx-0.5" aria-hidden="true" />
@@ -1776,6 +1859,68 @@ export default function App() {
           </button>
 
 
+
+          <button
+            type="button"
+            aria-pressed={pencilMode}
+            data-testid="button-toggle-pencil"
+            onClick={() => setPencilMode((prev) => !prev)}
+            title="Toggle Pencil mode (P): laser turns into a drawing pencil once it leaves the hand"
+            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              pencilMode
+                ? 'bg-[#2C143B] border-[#4ADE80]/70 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
+            }`}
+          >
+            <Pencil className={`w-3.5 h-3.5 ${pencilMode ? 'text-[#4ADE80]' : ''}`} />
+            <span className="hidden sm:inline">Pencil</span>
+            <kbd className="hidden md:inline text-[9px] opacity-75">P</kbd>
+          </button>
+
+          {pencilStrokes.length > 0 && (
+            <button
+              type="button"
+              data-testid="button-clear-pencil"
+              onClick={() => setPencilStrokes([])}
+              title={`Clear ${pencilStrokes.length} saved pencil stroke${pencilStrokes.length === 1 ? '' : 's'}`}
+              className="studio-control px-2 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#D9CBE8] hover:text-white hover:bg-[#2C143B] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Eraser className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Clear</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-pressed={fingerGunsMode}
+            data-testid="button-toggle-finger-guns"
+            onClick={() => setFingerGunsMode((prev) => !prev)}
+            title="Toggle Finger Guns mode: default thumb acts as a clicky revolver hammer past the finger with light hand inertia"
+            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              fingerGunsMode
+                ? 'bg-[#2C143B] border-[#F59E0B]/70 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
+            }`}
+          >
+            <Crosshair className={`w-3.5 h-3.5 ${fingerGunsMode ? 'text-[#F59E0B]' : ''}`} />
+            <span className="hidden sm:inline">Finger Guns</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={greyscaleMode}
+            data-testid="button-toggle-greyscale"
+            onClick={() => setGreyscaleMode((prev) => !prev)}
+            title="Toggle Greyscale mode with selective active highlights"
+            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              greyscaleMode
+                ? 'bg-[#2C143B] border-[#C084FC]/70 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
+            }`}
+          >
+            <Contrast className={`w-3.5 h-3.5 ${greyscaleMode ? 'text-[#C084FC]' : ''}`} />
+            <span className="hidden sm:inline">Greyscale</span>
+          </button>
 
           <button
             type="button"
@@ -1826,6 +1971,11 @@ export default function App() {
           pageId={pageId}
           grid={DEFAULT_GRID}
           darkMode={darkMode}
+          greyscaleMode={greyscaleMode}
+          pencilMode={pencilMode}
+          fingerGunsMode={fingerGunsMode}
+          pencilStrokes={pencilStrokes}
+          onPencilStrokesChange={setPencilStrokes}
           zoom={camera.zoom}
           pan={camera.pan}
           armature={pose.armature}
@@ -1851,6 +2001,7 @@ export default function App() {
           onPlanquetteDragMove={handlePlanquetteDragMove}
           onDragEnd={handleElastiHoseSnap}
           onCanvasClick={handleCanvasClick}
+          onColorActivationChange={setColorActivationLevel}
           energyBurstVisual={energyBurstVisual}
           fingerLaserVisual={fingerLaserVisual}
           recoilFrame={recoilFrame}
@@ -1892,7 +2043,7 @@ export default function App() {
             ref={helpPanelRef}
             data-testid="help-panel"
             aria-label="Pose Studio Help"
-            className="absolute top-2 right-3 sm:right-6 z-30 w-[min(360px,calc(100vw-24px))] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/95 text-[#FAF6FF] shadow-lg backdrop-blur-sm"
+            className="studio-menu-surface absolute top-2 right-3 sm:right-6 z-30 w-[min(360px,calc(100vw-24px))] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/95 text-[#FAF6FF] shadow-lg backdrop-blur-sm"
           >
             <div className="px-3.5 py-2.5 border-b border-[#EBE0F5]/18 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1927,13 +2078,19 @@ export default function App() {
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Snapback &amp; T-Pose</dt>
                 <dd className="text-[#E9DFF3]">
-                  Snapback defaults on in the top bar. Toggle it off to hold any pose across drags until you click T-Pose.
+                  Snapback defaults on in the top bar. Toggle it off to hold any pose, or double-click Snapback whenever the rig differs from T-Pose to make the current pose your snapback target until you click T-Pose.
                 </dd>
               </div>
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Ground &amp; Weight Absorption</dt>
                 <dd className="text-[#E9DFF3]">
                   Drag the green ground line vertically: ankle anchors shift first with level feet, and toes absorb weight once ankles leave the ground.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-bold text-[#6EE7B7]">Pencil Mode (P), Finger Guns &amp; Greyscale</dt>
+                <dd className="text-[#E9DFF3]">
+                  Press P to turn extended fingertip lasers into drawing pencils with saved lines across modes. Toggle Finger Guns so moving the default thumb beyond the finger cocks like a clicky revolver hammer (click thumb to cock/fire) with light wrist inertia. Toggle Greyscale to keep the purple faceplate and active fingertips illuminated.
                 </dd>
               </div>
               <div>
@@ -1946,7 +2103,7 @@ export default function App() {
           </aside>
         )}
 
-        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(46rem,96%)] flex flex-wrap items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
+        <div aria-label="Pose JSON controls" role="group" className="studio-menu-surface absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(46rem,96%)] flex flex-wrap items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
           <label htmlFor="pose-json" className="shrink-0">JSON</label>
           <textarea id="pose-json" ref={jsonField} rows={1} wrap="off" spellCheck={false}
             className="h-6 min-w-20 flex-1 resize-none overflow-hidden whitespace-nowrap rounded-sm bg-[#302238] px-1.5 py-0.5 font-mono text-[11px] leading-5 text-[#FAF6FF]"

@@ -14,6 +14,8 @@ interface ScanBorderLayerProps {
   vh: number;
   substrate: SubstrateType;
   darkMode?: boolean;
+  greyscaleMode?: boolean;
+  canvasFilterCss?: string;
   turnAnim: {
     key: number;
     direction: TurnDirection;
@@ -28,6 +30,8 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
   vh,
   substrate,
   darkMode = false,
+  greyscaleMode = false,
+  canvasFilterCss,
   turnAnim,
   borderOpacity = 1,
 }) => {
@@ -56,7 +60,12 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
       data-border-edge={e.toFixed(1)}
       data-border-top-bottom="flat"
       className="pointer-events-none absolute inset-0 overflow-hidden z-[10]"
-      style={{ boxShadow: `inset 0 0 0 2px ${darkMode ? '#FFFFFF' : '#16001E'}` }}
+      style={{
+        boxShadow: `inset 0 0 0 2px ${
+          darkMode ? '#FFFFFF' : greyscaleMode ? '#1F1F23' : '#16001E'
+        }`,
+        filter: canvasFilterCss ?? (greyscaleMode ? 'grayscale(1)' : undefined),
+      }}
     >
       {/* Symmetrical inner paper/cover scan edge vignette */}
       <div

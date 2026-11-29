@@ -175,6 +175,25 @@
   outline-offset: 2px;
 }
 
+.studio-header,
+.studio-footer,
+.studio-menu-surface {
+  transition: filter 220ms ease-out;
+}
+
+.pose-studio[data-greyscale-mode="true"] .studio-header,
+.pose-studio[data-greyscale-mode="true"] .studio-footer,
+.pose-studio[data-greyscale-mode="true"] .studio-menu-surface {
+  filter: grayscale(1) contrast(1.06);
+}
+
+.pose-studio[data-greyscale-mode="false"] .studio-header,
+.pose-studio[data-greyscale-mode="false"] .studio-footer,
+.pose-studio[data-greyscale-mode="false"] .studio-menu-surface {
+  filter: saturate(calc(0.48 - 0.34 * var(--studio-color-activation, 0)))
+    brightness(calc(1.08 + 0.14 * var(--studio-color-activation, 0)));
+}
+
 [data-stage-viewport="true"] {
   background-color: #c9c2b9;
 }
