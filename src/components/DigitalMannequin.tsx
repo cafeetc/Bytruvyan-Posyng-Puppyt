@@ -1956,7 +1956,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
 
         {/* Per-Arm Axial Reverse Swivel Handles (click to flip 180°, drag to swivel smoothly) */}
-        {armSwivelHandles.map((sw) => {
+        {false && armSwivelHandles.map((sw) => {
           const isReversed = sw.reverseFactor < 0;
           const accent = isReversed
             ? darkMode
