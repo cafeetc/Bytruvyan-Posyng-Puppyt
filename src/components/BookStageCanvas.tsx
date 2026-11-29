@@ -2478,6 +2478,30 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         if (dragSessionRef.current) {
           dragSessionRef.current.endArmature = resolvedArmature;
         }
+
+        // Once the pointer reaches the Vitruvian boundary, the hand cannot
+        // travel farther. Fire the tape-measure recoil immediately instead of
+        // waiting for pointer release.
+        const hitReachLimit = gate.isPinned && !activeDrag.pinnedBoundaryWorld;
+        if (hitReachLimit) {
+          const releaseComputed = computeArmature(resolvedArmature, originOffset);
+          const tip = releaseComputed[activeDrag.tipId];
+          dragRef.current = null;
+          setActiveDrag(null);
+          setActivePlusWorld(null);
+          onPlanquetteDragChange?.({ isDragging: false, source: null });
+          onDragEnd?.({
+            armature: resolvedArmature,
+            releaseSpeedPxPerSec: 0,
+            energy: computePoseEnergy(resolvedArmature),
+            laserRelease: {
+              side: activeDrag.side,
+              tipOrigin: { x: tip.x, y: tip.y },
+              dotAtRelease: gate.secondaryCursor ?? gate.pinnedPoint ?? world,
+            },
+          });
+          return;
+        }
         armatureRef.current = resolvedArmature;
         setActivePlusWorld(gate.secondaryCursor ?? null);
         const source = activeDrag.side === 'R' ? 'handR' : 'handL';
