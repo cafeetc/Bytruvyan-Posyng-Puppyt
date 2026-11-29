@@ -1,3 +1,4 @@
+import { TaffyEngine } from './components/TaffyEngine';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Anchor,
@@ -251,7 +252,11 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
+  const settleTimer = useRef<number | undefined>(undefined);
   const cancelPoseTransition = useCallback(() => {
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = undefined;
+    setRecoilFrame(0);
     if (transitionRef.current) {
       cancelAnimationFrame(transitionRef.current.rafId);
       transitionRef.current = null;
@@ -749,7 +754,7 @@ export default function App() {
       const currentArmature = releaseInfo?.armature ?? engine.getArmature();
       if (releaseInfo?.preservePose) {
         preservedPoseRef.current = structuredClone(currentArmature);
-        preservedReleaseRef.current = releaseInfo.laserRelease
+        preservedReleaseRef.current = releaseInfo.laserRelease || releaseInfo.faceplateRelease
           ? structuredClone(releaseInfo)
           : null;
         if (releaseInfo.laserRelease) {
@@ -774,9 +779,9 @@ export default function App() {
       });
 
       if (releaseInfo?.faceplateRelease) {
-        const power = Math.max(0, Math.min(1, releaseInfo.energy.normalized));
+        const power = releaseInfo.faceplateRelease.power;
         const reaction = power * power;
-        const recoilSide = releaseInfo.releaseSpeedPxPerSec >= 0 ? 1 : -1;
+        const recoilSide = releaseInfo.faceplateRelease.direction || 1;
         const reactionAngles: Partial<Record<string, number>> = {
           swivelR: 24 * reaction * recoilSide,
           swivelL: -24 * reaction * recoilSide,
@@ -805,7 +810,7 @@ export default function App() {
 
       // Snap back with the elastic pose transition only. The energy-burst
       // overlay causes a visible flash and is not part of the posing action.
-      animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
+      animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, releaseInfo?.faceplateRelease ? null : 'tpose', 'elastic');
       if (releaseInfo?.faceplateRelease) {
         const canonicalTarget = createPosePreset('tpose', {
           ...currentArmature,
@@ -814,7 +819,7 @@ export default function App() {
           isAnchorPinned: true,
           hipToggleSign: 1,
         });
-        window.setTimeout(
+        settleTimer.current = window.setTimeout(
           () => animateArmatureTo(canonicalTarget, 220, 'tpose', 'elastic'),
           ELASTI_HOSE_TRANSITION_MS + 20
         );
@@ -1468,6 +1473,7 @@ export default function App() {
     };
   }, [introStage, planquetteName, handleSubmitPyrsonName]);
 
+  const readTaffyPose = useCallback(() => engine.getArmature(), [engine]);
   const dualLaserVisual: DualLaserVisualState | null =
     introStage === 'input_name' && showDualLaserCalibration
       ? {
@@ -1498,6 +1504,7 @@ export default function App() {
 
   return (
     <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden">
+      {showChrome && <TaffyEngine readPose={readTaffyPose} />}
       {/* Top Control Bar — Hidden during initial intro, slides down when welcomed */}
       <header
         data-chrome-visible={showChrome ? 'true' : 'false'}

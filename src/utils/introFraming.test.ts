@@ -244,18 +244,21 @@ describe('introFraming unbroken greeting, hand calibration, zoom, dual-cursor & 
     assert.ok(titleRaisedPose.topPx + titleRaisedPose.heightPx <= titleRaisedPose.ceilingScreenY);
   });
 
-  it('launches sense orb completely past viewport bounds from outer face point', () => {
-    const origin = { x: 707, y: 547.25 };
-    const gaze = { x: 820, y: 460 };
-    const bounds = { minX: -200, maxX: 1600, minY: -100, maxY: 1200 };
-    const lateFrame = computeSenseOrbFrame(origin, gaze, 0.88, 1, bounds);
-
-    assert.equal(lateFrame.active, true);
-    assert.ok(
-      lateFrame.head.x > bounds.maxX || lateFrame.head.y < bounds.minY,
-      'Sense Orb should fly completely outside visible viewport bounds'
-    );
-    assert.ok(lateFrame.opacity > 0.9);
+  it('shatters once on every wall and corner with four visible fragment frames', () => {
+    const origin = { x: 0, y: 0 };
+    const bounds = { minX: -100, maxX: 100, minY: -100, maxY: 100 };
+    for (const x of [-100, 0, 100]) for (const y of [-100, 0, 100]) {
+      if (!x && !y) continue;
+      const aim = { x, y };
+      const frames = Array.from({ length: 15 }, (_, i) => computeSenseOrbFrame(origin, aim, i / 14, 1, bounds));
+      assert.ok(frames[9].coreRadiusPx > 0);
+      for (const frame of frames.slice(10, 14)) {
+        assert.ok(frame.active && frame.coreRadiusPx === 0);
+        assert.ok(Math.hypot(frame.head.x - x, frame.head.y - y) < 1e-6);
+        assert.ok(frame.embers.some(e => e.opacity > 0 && Math.abs(e.x) <= 100 && Math.abs(e.y) <= 100));
+      }
+      assert.equal(frames[14].active, false);
+    }
   });
 });
 

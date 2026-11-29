@@ -1217,7 +1217,10 @@ export function projectFaceplateToPlanquetteArc(
   };
 }
 
-export const SENSE_ORB_DURATION_MS = 560;
+export const SENSE_ORB_FLIGHT_FRAMES = 10;
+export const SENSE_ORB_SHATTER_FRAMES = 4;
+const ORB_FRAMES = SENSE_ORB_FLIGHT_FRAMES + SENSE_ORB_SHATTER_FRAMES;
+export const SENSE_ORB_DURATION_MS = ORB_FRAMES * (1000 / 24);
 export const SPOTLIGHT_FIREBALL_DURATION_MS = SENSE_ORB_DURATION_MS;
 
 export interface SenseOrbEmber {
@@ -1307,13 +1310,15 @@ export function computeSenseOrbFrame(
   const rawDist = Math.hypot(dx, dy);
   const ux = rawDist > 1e-4 ? dx / rawDist : 0;
   const uy = rawDist > 1e-4 ? dy / rawDist : 1;
-  const offscreenDist = computeOffscreenRayDistance(origin, ux, uy, viewportWorldBounds);
   const bounds = viewportWorldBounds;
-  const edgeDistances = bounds ? [
-    ux > 1e-6 ? (bounds.maxX - origin.x) / ux : ux < -1e-6 ? (bounds.minX - origin.x) / ux : Infinity,
-    uy > 1e-6 ? (bounds.maxY - origin.y) / uy : uy < -1e-6 ? (bounds.minY - origin.y) / uy : Infinity,
-  ].filter((distance) => distance >= 0) : [];
-  const launchDist = edgeDistances.length ? Math.min(...edgeDistances) : offscreenDist;
+  // A parallel ray never intersects that pair of walls. For a clipped origin
+  // pointing away from the viewport, terminate immediately at the near edge.
+  const exitDistance = (coordinate: number, direction: number, low: number, high: number) =>
+    direction === 0 ? Infinity : ((direction > 0 ? high : low) - coordinate) / direction;
+  const launchDist = bounds ? Math.max(0, Math.min(
+    exitDistance(origin.x, ux, bounds.minX, bounds.maxX),
+    exitDistance(origin.y, uy, bounds.minY, bounds.maxY)
+  )) : 2000;
   const target: Point2D = {
     x: origin.x + ux * launchDist,
     y: origin.y + uy * launchDist,
@@ -1322,7 +1327,11 @@ export function computeSenseOrbFrame(
 
   const power = Math.max(0.2, Math.min(1, chargeIntensity));
   // Drag distance/charge controls how aggressively the projectile reaches the edge.
-  const travelEase = 1 - Math.pow(1 - Math.min(1, p / 0.7), 1.1 + power * 0.7);
+  const frame = Math.min(ORB_FRAMES, Math.floor(p * ORB_FRAMES + 1e-8));
+  const flight = Math.min(1, frame / SENSE_ORB_FLIGHT_FRAMES);
+  const impact = frame >= SENSE_ORB_FLIGHT_FRAMES;
+  const fall = (frame - SENSE_ORB_FLIGHT_FRAMES + 1) / SENSE_ORB_SHATTER_FRAMES;
+  const travelEase = 1 - Math.pow(1 - flight, 1.1 + power * 0.7);
   const tailLagP = Math.max(0, p - 0.08) / 0.92;
   const tailEase = 1 - Math.pow(1 - tailLagP, 1.45);
   const head: Point2D = {
@@ -1336,7 +1345,7 @@ export function computeSenseOrbFrame(
 
   const chargeBoost = 0.95 + Math.max(0.2, Math.min(1, chargeIntensity)) * 0.4;
   // Keep the impact fragments visible for roughly four projected frames.
-  const fadeOut = p < 0.7 ? 1 : Math.max(0, 1 - (p - 0.7) / 0.3);
+  const fadeOut = impact ? Math.max(0, 1 - (fall - 0.25)) : 1;
   const coreRadiusPx = (26 + Math.sin(Math.min(1, p * 1.4) * Math.PI) * 7) * chargeBoost;
   const haloRadiusPx = coreRadiusPx * (2.4 + p * 0.55);
   const impactProgress = p <= 0.45 ? p / 0.45 : 1;
@@ -1346,10 +1355,12 @@ export function computeSenseOrbFrame(
   const embers: SenseOrbEmber[] = [-18, -8, 0, 9, 19].map((spreadDeg, idx) => {
     const emberRad = ((angleDeg + spreadDeg) * Math.PI) / 180;
     const lag = 18 + idx * 14 + p * 56;
-    const shatterP = Math.max(0, (p - 0.7) / 0.3);
+    // Scatter back into view along the incoming ray, then accelerate downward.
+    const kick = (36 + idx * 8) * chargeBoost;
+    const spread = (idx - 2) * 9;
     return {
-      x: head.x - Math.cos(emberRad) * lag + Math.sin(idx * 4.7) * shatterP * 18,
-      y: head.y - Math.sin(emberRad) * lag + shatterP * shatterP * (34 + idx * 11),
+      x: impact ? target.x + (-ux * kick - uy * spread) * fall : head.x - Math.cos(emberRad) * lag,
+      y: impact ? target.y + (-uy * kick + ux * spread) * fall + 32 * fall * fall : head.y - Math.sin(emberRad) * lag,
       radiusPx: Math.max(2.8, (6.5 - idx * 0.65) * (1 - p * 0.3)),
       opacity: fadeOut * (0.94 - idx * 0.1),
     };
@@ -1363,9 +1374,9 @@ export function computeSenseOrbFrame(
     head,
     tail,
     angleDeg,
-    coreRadiusPx: p >= 0.7 ? 0 : coreRadiusPx,
-    haloRadiusPx: p >= 0.7 ? 0 : haloRadiusPx,
-    opacity: p >= 0.7 ? 0 : fadeOut,
+    coreRadiusPx: impact ? 0 : coreRadiusPx,
+    haloRadiusPx: impact ? 0 : haloRadiusPx,
+    opacity: impact ? 0 : fadeOut,
     impactRingRadiusPx,
     impactRingOpacity,
     embers,

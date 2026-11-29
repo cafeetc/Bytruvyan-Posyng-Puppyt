@@ -42,11 +42,11 @@ function poseWithAngles(angles: Partial<Record<'humerusR' | 'humerusL' | 'forear
   return { ...base, joints: nextJoints };
 }
 
-describe('frameProjection 60fps sim to 12fps strongest-pose projector', () => {
-  it('configures 60fps simulation and 12fps projection (5:1 ratio)', () => {
-    assert.equal(SIM_FPS, 60);
-    assert.equal(PROJECT_FPS, 12);
-    assert.equal(SIM_FRAMES_PER_PROJECTED, 5);
+describe('stage frame projection', () => {
+  it('projects two simulation steps per 24 fps stage frame', () => {
+    assert.equal(PROJECT_FPS, 24);
+    assert.equal(SIM_FRAMES_PER_PROJECTED, 2);
+    assert.equal(SIM_FPS, PROJECT_FPS * SIM_FRAMES_PER_PROJECTED);
   });
 
   it('selects the strongest peak pose inside a 5-frame window rather than blindly picking every fifth frame', () => {
@@ -166,7 +166,7 @@ describe('finger laser pointer IK and 3-frame retraction + 2-frame inertia relea
     assert.equal(FINGER_LASER_RETRACT_FRAMES, 3);
     assert.equal(FINGER_LASER_INERTIA_FRAMES, 2);
     assert.equal(FINGER_LASER_TOTAL_FRAMES, 5);
-    assert.ok(FINGER_LASER_RELEASE_DURATION_MS >= 400 && FINGER_LASER_RELEASE_DURATION_MS <= 440);
+    assert.equal(FINGER_LASER_RELEASE_DURATION_MS, Math.round(5 * 1000 / PROJECT_FPS));
 
     const rest = poseWithAngles({});
     const dotAtRelease = { x: 1120, y: 380 };
@@ -186,6 +186,7 @@ describe('finger laser pointer IK and 3-frame retraction + 2-frame inertia relea
     const f5 = computeFingerLaserReleaseFrame(aimed, rest, tipOrigin, dotAtRelease, 4.5 / 5);
     const settled = computeFingerLaserReleaseFrame(aimed, rest, tipOrigin, dotAtRelease, 1);
 
+    for (const frame of [f1, f2, f3]) assert.deepEqual(frame.armature, aimed);
     assert.equal(f1.phase, 'retracting');
     assert.equal(f2.phase, 'retracting');
     assert.equal(f3.phase, 'retracting');

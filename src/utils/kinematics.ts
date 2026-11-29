@@ -1417,7 +1417,7 @@ export function solveTwoBoneIK(
     let d = Math.max(Math.abs(L1 - L2) + 2, rawDist);
 
     if ((options?.softDamp ?? true) && rawDist > softStart) {
-      const u = Math.min(1.4, (rawDist - softStart) / softness);
+      const u = (rawDist - softStart) / softness;
       d = softStart + softness * (1 - Math.exp(-u));
     }
     d = Math.min(totalLen - 0.5, d);
@@ -1442,15 +1442,15 @@ export function solveTwoBoneIK(
     const desiredWorld2 =
       ((baseAngle + bendDir * alpha - bendDir * (Math.PI - beta)) * 180) / Math.PI;
 
-    const multRoot = getPhysicsMultiplier(curState.joints[rootId]);
-    const multMid = getPhysicsMultiplier(curState.joints[midId]);
+    const multRoot = curState.joints[rootId].mode === 'PIN' ? 0 : getPhysicsMultiplier(curState.joints[rootId]);
+    const multMid = curState.joints[midId].mode === 'PIN' ? 0 : getPhysicsMultiplier(curState.joints[midId]);
 
     const rawDeltaRoot = shortestAngleDelta(rootJoint.worldAngle, desiredWorld1);
     let nextRootLocal = applyJointAngleConstraint(
       curState.joints[rootId].localAngle + rawDeltaRoot * multRoot,
       curState.continuousSpin
     );
-    if (options?.constrainLimits && JOINT_SPEC_MAP[rootId]?.limits) {
+    if (multRoot && options?.constrainLimits && JOINT_SPEC_MAP[rootId]?.limits) {
       const lim = JOINT_SPEC_MAP[rootId].limits!;
       nextRootLocal = Math.max(lim[0], Math.min(lim[1], nextRootLocal));
     }
@@ -1462,7 +1462,7 @@ export function solveTwoBoneIK(
       curState.joints[midId].localAngle + rawDeltaMid * multMid,
       curState.continuousSpin
     );
-    if (options?.constrainLimits && JOINT_SPEC_MAP[midId]?.limits) {
+    if (multMid && options?.constrainLimits && JOINT_SPEC_MAP[midId]?.limits) {
       const rawLim = JOINT_SPEC_MAP[midId].limits!;
       const lim =
         armFlipSign < 0 && (midId === 'forearmR' || midId === 'forearmL')
@@ -1674,7 +1674,7 @@ export function solveFaceplateLookIK(
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
   collarHold?: FaceplateLookCollarHold,
-  options?: { bypassLimits?: boolean }
+  options?: { bypassLimits?: boolean; groundY?: number }
 ): ArmatureState {
   const bypassLimits = options?.bypassLimits ?? false;
   const initial = computeArmature(state, canvasOrigin);
@@ -1688,18 +1688,6 @@ export function solveFaceplateLookIK(
   const dist = Math.hypot(dx, dy);
 
   let current = setJointMode(state, 'lip', 'IK');
-  // Faceplate drag is a deliberate whole-body charge gesture. Temporarily
-  // free the reactive spine and shoulder links so their motion is visible.
-  current = {
-    ...current,
-    joints: Object.fromEntries(
-      Object.entries(current.joints).map(([id, joint]) =>
-        ['lumbar', 'thorax', 'neck', 'swivelR', 'swivelL', 'braceR', 'braceL'].includes(id) && joint.physicsMode !== 'rigid'
-          ? [id, { ...joint, mode: 'FK' }]
-          : [id, joint]
-      )
-    ) as ArmatureState['joints'],
-  };
   current = { ...current, neckLift: 0 };
 
   if (dist < 1) {
@@ -1786,7 +1774,7 @@ export function solveFaceplateLookIK(
     const spec = JOINT_SPEC_MAP[id];
     if (!runtime || !spec || runtime.mode === 'PIN' || runtime.physicsMode === 'rigid') continue;
     const candidate = applyJointAngleConstraint(
-      state.joints[id].localAngle + delta,
+      runtime.localAngle + delta * getPhysicsMultiplier(runtime),
       current.continuousSpin
     );
     const limits = spec.limits ?? [-180, 180];
@@ -1796,6 +1784,12 @@ export function solveFaceplateLookIK(
     };
   }
   current = { ...current, joints: chargedJoints };
+  if (options?.groundY !== undefined) {
+    for (const side of ['R', 'L'] as const) {
+      const pin = getGroundContactPin(initial[`foot${side}`], initial[`toe${side}`], options.groundY, side);
+      if ((pin.supportWeight ?? 0) > 0) current = solvePlantedStanceLeg(current, side, pin, canvasOrigin);
+    }
+  }
 
   // Keep the faceplate seated within the turned head rather than slinging it like a detached eye.
   // Horizontal yaw shifts smoothly within +-15 SVG units; vertical gaze shifts subtly within +-7.
@@ -1863,7 +1857,7 @@ export function solveFABRIKChainIK(
   if ((options?.softDamp ?? true) && totalLen > 1 && rawDist > totalLen * 0.88) {
     const softness = totalLen * 0.12;
     const softStart = totalLen - softness;
-    const u = Math.min(1.4, (rawDist - softStart) / softness);
+    const u = (rawDist - softStart) / softness;
     clampedDist = softStart + softness * (1 - Math.exp(-u));
   }
   if (m === 2) {
@@ -2076,13 +2070,7 @@ export function solveArmTipIK(
 
   let current: ArmatureState = {
     ...state,
-    joints: Object.fromEntries(
-      Object.entries(state.joints).map(([id, joint]) =>
-        ['lumbar', 'thorax', 'neck', 'swivelR', 'swivelL', 'braceR', 'braceL'].includes(id) && joint.physicsMode !== 'rigid'
-          ? [id, { ...joint, mode: 'FK' }]
-          : [id, joint]
-      )
-    ) as ArmatureState['joints'],
+    joints: { ...state.joints },
   };
 
   const initialComp = computeArmature(current, canvasOrigin);
@@ -2235,8 +2223,10 @@ export function solveFingerLaserPointIK(
   const hand0 = initialComp[handId];
   const tip0 = initialComp[fingerTipId];
 
-  const armSpanPx = Math.max(120, Math.hypot(hand0.x - shoulder.x, hand0.y - shoulder.y));
-  const handSpanPx = Math.max(1, Math.hypot(tip0.x - hand0.x, tip0.y - hand0.y));
+  const elbow = initialComp[isRight ? 'forearmR' : 'forearmL'];
+  const armSpanPx = Math.max(1, Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y) +
+    Math.hypot(hand0.x - elbow.x, hand0.y - elbow.y));
+  if (Math.hypot(targetX - tip0.x, targetY - tip0.y) < 1e-4) return state;
 
   const dx = targetX - shoulder.x;
   const dy = targetY - shoulder.y;
@@ -2244,11 +2234,10 @@ export function solveFingerLaserPointIK(
   const ux = distFromShoulder > 1e-4 ? dx / distFromShoulder : isRight ? -1 : 1;
   const uy = distFromShoulder > 1e-4 ? dy / distFromShoulder : 0;
 
-  // Keep a poised, natural pointing extension along the ray toward the laser dot
-  // Keep the arm at its existing extension while the fingertip tracks the
-  // cursor. The fingertip remains the aiming endpoint; the wrist must not
-  // contract toward the shoulder as soon as the fingertip is activated.
-  const desiredWristDist = armSpanPx;
+  // Reserve the hand's length on the aim ray. A bent starting elbow can
+  // unfold to its physical reach, and close targets can recruit elbow flexion.
+  const handLength = Math.hypot(tip0.x - hand0.x, tip0.y - hand0.y);
+  const desiredWristDist = Math.max(0, Math.min(armSpanPx, distFromShoulder - handLength));
   const wristTargetX = shoulder.x + ux * desiredWristDist;
   const wristTargetY = shoulder.y + uy * desiredWristDist;
 
@@ -2284,8 +2273,8 @@ export function solveFingerLaserPointIK(
   const torsoTension = Math.max(0, Math.min(1, (tension - 0.46) / 0.54));
   const neckTension = Math.max(0, Math.min(1, (tension - 0.68) / 0.32));
   const sideSign = isRight ? 1 : -1;
-  const aimDirectionDeg = Math.atan2(dy, dx) * RAD_TO_DEG;
-  const shoulderSweep = Math.max(-18, Math.min(18, aimDirectionDeg * 0.18));
+  // Bounded elevation has no angle seam when the target crosses the left horizon.
+  const shoulderSweep = 18 * uy * sideSign;
   const laserOpposite = -1;
   const reactionAngles: Partial<Record<JointId, number>> = {
     [humerusId]: laserOpposite * sideSign * 5 * tension,
@@ -2301,16 +2290,12 @@ export function solveFingerLaserPointIK(
   for (const [jointId, delta] of Object.entries(reactionAngles) as Array<[JointId, number]>) {
     const joint = current.joints[jointId];
     if (!joint || joint.mode === 'PIN' || joint.physicsMode === 'rigid') continue;
-    const nextAngle = joint.localAngle + delta;
-    current = {
-      ...current,
-      joints: {
-        ...current.joints,
-        [jointId]: {
-          ...joint,
-          localAngle: applyJointAngleConstraint(nextAngle, current.continuousSpin),
-        },
-      },
+    const angle = joint.localAngle + delta * getPhysicsMultiplier(joint);
+    current.joints[jointId] = {
+      ...joint,
+      localAngle: options?.constrainLimits
+        ? clampJointToLimits(jointId, angle, current.continuousSpin)
+        : applyJointAngleConstraint(angle, current.continuousSpin),
     };
   }
 
@@ -2348,10 +2333,10 @@ export function solveFingerLaserPointIK(
     }
 
     const afterHandComp = computeArmature(current, canvasOrigin);
-    const wrist2 = afterHandComp[handId];
     const tip2 = afterHandComp[fingerTipId];
-    const remCurDeg = Math.atan2(tip2.y - wrist2.y, tip2.x - wrist2.x) * RAD_TO_DEG;
-    const remDesiredDeg = Math.atan2(targetY - wrist2.y, targetX - wrist2.x) * RAD_TO_DEG;
+    const pivot = afterHandComp[fingerId];
+    const remCurDeg = Math.atan2(tip2.y - pivot.y, tip2.x - pivot.x) * RAD_TO_DEG;
+    const remDesiredDeg = Math.atan2(targetY - pivot.y, targetX - pivot.x) * RAD_TO_DEG;
     const remDelta = shortestAngleDelta(remCurDeg, remDesiredDeg);
     const fingerRt = current.joints[fingerId];
     if (
@@ -3367,6 +3352,11 @@ export function solveCompensatedLegIK(
     constrainLimits?: boolean;
   }
 ): ArmatureState {
+  // A pinned root cannot transfer weight by translating the pelvis. The
+  // local leg chain has the full reachable workspace about its fixed hip.
+  if (startState.isAnchorPinned) {
+    return solveJointIK(startState, effectorId, targetX, targetY, canvasOrigin, options);
+  }
   const isRight = effectorId.endsWith('R');
   const stanceSide: 'R' | 'L' = isRight ? 'L' : 'R';
   const activeHipId: JointId = isRight ? 'hipR' : 'hipL';

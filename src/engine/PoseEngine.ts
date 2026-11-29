@@ -220,11 +220,11 @@ export interface RigController {
 export function createDefaultConstraints(
   canvasOrigin: Point2D = DEFAULT_CANVAS_ORIGIN
 ): RigSystemsConfig {
-  const canons = computeProportionalCanons();
+  const rest = computeArmature({ ...createPosePreset('tpose'), rootX: canvasOrigin.x, rootY: canvasOrigin.y }, canvasOrigin);
   return {
     softLimits: false,
     floorSnap: false,
-    groundY: canvasOrigin.y + canons.eightHeadTotalPx / 2,
+    groundY: Math.max(rest.footR.y, rest.footL.y, rest.toeR.endY, rest.toeL.endY),
     solver: 'analytical',
     showDorsalSpines: false,
   };
@@ -650,7 +650,7 @@ export class PoseEngine implements RigController {
       target.y,
       this.canvasOrigin,
       collarHold,
-      options
+      { ...options, groundY: this.constraints.pressurePlateY ?? this.constraints.groundY }
     );
     return this.commitPose(this.applyChainedPinsIfNeeded(nextArmature, ['lip', 'head']));
   }
@@ -864,14 +864,7 @@ export class PoseEngine implements RigController {
   getGroundContactState(): GroundContactSummary {
     const joints = this.computedJoints;
     const staticGroundY = this.constraints.groundY;
-    const fallbackPlateY = Math.max(
-      joints.footR.y,
-      joints.toeR.endY,
-      joints.footL.y,
-      joints.toeL.endY
-    );
-    const activePressurePlateY =
-      this.constraints.pressurePlateY ?? fallbackPlateY;
+    const activePressurePlateY = this.constraints.pressurePlateY ?? staticGroundY;
 
     const isPointGrounded = (y: number) =>
       Math.abs(y - activePressurePlateY) <= GROUND_CONTACT_TOLERANCE_PX;

@@ -667,18 +667,10 @@ export function computeFingerLaserReleaseFrame(
     };
     const rippleAmp = Math.sin(u * Math.PI) * 16;
     const ripplePathD = computeTapeRipplePath(tipOrigin, beamEnd, rippleAmp, 3.5);
-    const recoil = Math.sin(u * Math.PI) * 7.5;
-    const recoilSign = side === 'R' ? 1 : -1;
-    const recoilJoints = { ...fromArmature.joints };
-    for (const id of (side === 'R' ? ['humerusR', 'forearmR'] : ['humerusL', 'forearmL']) as JointId[]) {
-      const joint = recoilJoints[id];
-      if (joint) recoilJoints[id] = { ...joint, localAngle: joint.localAngle + recoilSign * recoil };
-    }
-    const recoiledArmature = { ...fromArmature, joints: recoilJoints };
     return {
       // Keep the hand snapped at the release pose until the tape reaches the
       // fingertip. The body recoil belongs to the following inertia phase.
-      armature: recoiledArmature,
+      armature: fromArmature,
       beamActive: beamFraction > 0.01,
       beamStart: tipOrigin,
       beamEnd,
@@ -696,8 +688,17 @@ export function computeFingerLaserReleaseFrame(
   );
   // 2 frames of inertia: frame 4 carries momentum past rest, frame 5 rebounds cleanly to zero
   const inertiaGain = Math.sin(u2 * Math.PI * 1.5) * (1 - u2) * 0.34;
+  const settle = extrapolatePastRestPose(fromArmature, toArmature, inertiaGain);
+  const joints = { ...settle.joints };
+  const sign = side === 'R' ? 1 : -1;
+  for (const id of [`forearm${side}`, `humerus${side}`] as const) {
+    const joint = joints[id];
+    if (joint.mode === 'PIN' || joint.physicsMode === 'rigid') continue;
+    const kick = id.startsWith('forearm') ? 22 : -12;
+    joints[id] = { ...joint, localAngle: joint.localAngle + kick * sign * inertiaGain };
+  }
   return {
-    armature: extrapolatePastRestPose(fromArmature, toArmature, inertiaGain),
+    armature: { ...settle, joints },
     beamActive: false,
     beamStart: tipOrigin,
     beamEnd: tipOrigin,
