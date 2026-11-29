@@ -600,7 +600,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   }, []);
 
   const isFaceplateSpotlightEngaged =
-    dragState?.type === 'faceplate_look' && dragState.pinnedBoundaryWorld !== null;
+    (dragState?.type === 'faceplate_look' && dragState.pinnedBoundaryWorld !== null) ||
+    lastFaceplateGazeRef.current !== null;
 
   useEffect(() => {
     if (spotlightPhaseFrameRef.current !== null) {
