@@ -127,7 +127,7 @@ export interface DragEndReleaseInfo {
   releaseSpeedPxPerSec: number;
   energy: PoseEnergyMetrics;
   preservePose?: boolean;
-  faceplateRelease?: boolean;
+  faceplateRelease?: { power: number; direction: number };
   laserRelease?: {
     side: 'R' | 'L';
     tipOrigin: Point2D;
@@ -357,6 +357,7 @@ type ActiveDragState =
       side: 'R' | 'L';
       tipId: 'fingerTipR' | 'fingerTipL';
       startArmature: ArmatureState;
+      startCursor: Point2D;
       laserDotWorld: Point2D;
       pinnedBoundaryWorld: Point2D | null;
       secondaryCursorWorld: Point2D | null;
@@ -453,6 +454,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const faceplateEaseFrameRef = useRef<number | null>(null);
   const thumbLockEaseFrameRef = useRef<number | null>(null);
   const spotlightPhaseFrameRef = useRef<number | null>(null);
+  const activePointer = useRef<number | null>(null);
+  const heldOrb = useRef<{ origin: Point2D; target: Point2D; power: number } | null>(null);
   const fireballFrameRef = useRef<number | null>(null);
   const cursorStopTimerRef = useRef<number | null>(null);
   const lastFaceplateGazeRef = useRef<Point2D | null>(null);
@@ -771,6 +774,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   }, [handleWheel]);
 
   const safeSetPointerCapture = useCallback((pointerId: number) => {
+    activePointer.current = pointerId;
     try {
       svgRef.current?.setPointerCapture(pointerId);
     } catch {
@@ -1024,10 +1028,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         : outwardLocal;
       const activatedArmature: ArmatureState = {
         ...curArmature,
-        // Local thumb FK must start from a clean constraint set. Legacy
-        // thumb-lock foot/thumb pins otherwise replay one stale pose on the
-        // first move after activation.
-        pinnedTargets: undefined,
         joints: {
           ...curArmature.joints,
           [targetJointId]: { ...runtime, localAngle: initialLocal },
@@ -1148,7 +1148,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       target.x,
       target.y,
       originOffset,
-      active.collarHold
+      active.collarHold,
+      { groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
     );
     dragRef.current = {
       ...active,
@@ -1186,7 +1187,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     }
     enqueueUpdate({ armature: nextArmature });
     faceplateEaseFrameRef.current = window.requestAnimationFrame(stepFaceplateEaseFrame);
-  }, [enqueueUpdate, onFaceplateDragMove, onPlanquetteDragMove, originOffset]);
+  }, [enqueueUpdate, onFaceplateDragMove, onPlanquetteDragMove, originOffset, rigSystems.groundY, rigSystems.pressurePlateY]);
 
   const THUMB_LOCK_OFFHAND_SIM_TOTAL = THUMB_LOCK_OFFHAND_FRAMES * SIM_FRAMES_PER_PROJECTED; // 6 projected frames = 30 sim frames
 
@@ -1703,30 +1704,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         // Laser activation is a deliberate inside-to-outside gesture. An
         // outside click must not arm the laser immediately.
         if (gate.isPinned) return;
-        // The circle is only the laser activation gate. Once crossed, the
-        // finger IK target remains the actual cursor position.
-        const reachTarget = world;
-        const aimedArmature = solveFingerLaserPointIK(
-          curArmature,
-          tipId,
-          reachTarget.x,
-          reachTarget.y,
-          originOffset,
-          {
-            solver: rigSystems.solver,
-            constrainLimits: e.shiftKey ? false : rigSystems.softLimits,
-          }
-        );
-        armatureRef.current = aimedArmature;
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'finger_laser',
           side,
           tipId,
-          // The click already aims the finger. Use that committed pose as
-          // the drag baseline so the first move cannot replay a stale frame.
-          startArmature: aimedArmature,
-          laserDotWorld: gate.secondaryCursor ?? world,
+          startArmature: curArmature,
+          startCursor: world,
+          laserDotWorld: world,
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
         });
@@ -1743,7 +1728,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
         });
-        enqueueUpdate({ armature: aimedArmature });
         return;
       }
 
@@ -1948,28 +1932,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           null
         );
         if (gate.isPinned) return;
-        // The circle is only the laser activation gate. Once crossed, the
-        // finger IK target remains the actual cursor position.
-        const reachTarget = world;
-        const aimedArmature = solveFingerLaserPointIK(
-          curArmature,
-          tipId,
-          reachTarget.x,
-          reachTarget.y,
-          originOffset,
-          {
-            solver: rigSystems.solver,
-            constrainLimits: e.shiftKey ? false : rigSystems.softLimits,
-          }
-        );
-        armatureRef.current = aimedArmature;
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'finger_laser',
           side,
           tipId,
           startArmature: curArmature,
-          laserDotWorld: gate.secondaryCursor ?? world,
+          startCursor: world,
+          laserDotWorld: world,
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
         });
@@ -1986,7 +1956,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
         });
-        enqueueUpdate({ armature: aimedArmature });
         return;
       }
 
@@ -2298,7 +2267,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             pinnedTarget.y,
             originOffset,
             activeDrag.collarHold,
-            { bypassLimits }
+            { bypassLimits, groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
           );
           dragRef.current = {
             ...activeDrag,
@@ -2368,7 +2337,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             target.y,
             originOffset,
             activeDrag.collarHold,
-            { bypassLimits: true }
+            { bypassLimits: true, groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
           );
           dragRef.current = {
             ...activeDrag,
@@ -2433,7 +2402,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           target.x,
           target.y,
           originOffset,
-          activeDrag.collarHold
+          activeDrag.collarHold,
+          { groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
         );
         dragRef.current = {
           ...activeDrag,
@@ -2605,9 +2575,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             constrainLimits: bypassLimits ? false : rigSystems.softLimits,
           }
         );
-        let resolvedArmature = nextArmature;
+        const travelPx = Math.hypot(world.x - activeDrag.startCursor.x, world.y - activeDrag.startCursor.y) * zoomRef.current;
+        let resolvedArmature = interpolateArmatures(activeDrag.startArmature, nextArmature, Math.min(1, travelPx / 20));
         if (curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
-          resolvedArmature = solveChainedPinConstraints(nextArmature, originOffset, {
+          resolvedArmature = solveChainedPinConstraints(resolvedArmature, originOffset, {
             excludedIds: [activeDrag.tipId],
             solver: rigSystems.solver,
             constrainLimits: bypassLimits ? false : rigSystems.softLimits,
@@ -2620,7 +2591,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           secondaryCursorWorld: gate.secondaryCursor,
         };
         dragRef.current = nextFingerDrag;
-        setActiveDrag(nextFingerDrag);
+        setDragState(nextFingerDrag);
         if (dragSessionRef.current) {
           dragSessionRef.current.endArmature = resolvedArmature;
         }
@@ -2631,14 +2602,13 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         onPlanquetteDragMove?.({
           source,
           effectorJointId: activeDrag.tipId,
-          effectorWorld: liveCursor,
+          effectorWorld: computeArmature(resolvedArmature, originOffset)[activeDrag.tipId],
           pointerWorld: liveCursor,
           pointerScreen: screen,
           isPinned: gate.isPinned,
           pinnedBoundaryWorld: gate.pinnedPoint,
           secondaryCursorWorld: gate.secondaryCursor,
         });
-        projectSimulatedPose(resolvedArmature, liveCursor);
         enqueueUpdate({ ...cursorPatch, armature: resolvedArmature });
         return;
       }
@@ -2665,6 +2635,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 targetY,
                 originOffset,
                 {
+                  groundY: rigSystems.floorSnap ? rigSystems.pressurePlateY ?? rigSystems.groundY : undefined,
                   solver: rigSystems.solver,
                   softDamp: !bypassLimits,
                   constrainLimits: bypassLimits ? false : rigSystems.softLimits,
@@ -2696,7 +2667,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             getGroundContactPin(baseline.footR, baseline.toeR, groundY, 'R'),
             getGroundContactPin(baseline.footL, baseline.toeL, groundY, 'L'),
           ].filter(
-            (pin) => (pin.supportWeight ?? 0) > 0 && pin.jointId !== activeDrag.jointId
+            (pin) => (pin.supportWeight ?? 0) > 0 && pin.jointId?.slice(-1) !== activeDrag.jointId.slice(-1)
           );
           if (contacts.length > 0) {
             const temporaryPins = Object.fromEntries(
@@ -2705,7 +2676,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             const grounded = solveChainedPinConstraints(
               {
                 ...nextArmature,
-                pinnedTargets: { ...(nextArmature.pinnedTargets ?? {}), ...temporaryPins },
+                pinnedTargets: { ...temporaryPins, ...nextArmature.pinnedTargets },
               },
               originOffset,
               {
@@ -2717,7 +2688,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             resolvedArmature = { ...grounded, pinnedTargets: nextArmature.pinnedTargets };
           }
         }
-        if (curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
+        if (resolvedArmature === nextArmature && curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
           resolvedArmature = solveChainedPinConstraints(nextArmature, originOffset, {
             excludedIds: [activeDrag.jointId],
             solver: rigSystems.solver,
@@ -2859,11 +2830,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               };
 
         const isThumbRotation = targetJointId === 'thumbR' || targetJointId === 'thumbL';
-        if (isThumbRotation) {
-          // Thumb FK is deliberately local. Do not let legacy pressure pins,
-          // grounding, or chained constraints recruit other joints.
-          nextArmature = { ...nextArmature, pinnedTargets: undefined };
-        }
 
         if (!isThumbRotation && (targetJointId === 'hipR' || targetJointId === 'hipL')) {
           nextArmature = solveGroundedLoinAdjustment(curArmature, nextArmature, originOffset, {
@@ -2983,8 +2949,44 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     if (pending) handlePointerMove(pending);
   }, [handlePointerMove]);
 
+  const launchOrb = useCallback((origin: Point2D, target: Point2D, chargeIntensity: number) => {
+    if (fireballFrameRef.current !== null) {
+      window.cancelAnimationFrame(fireballFrameRef.current);
+      fireballFrameRef.current = null;
+    }
+    const visibleBounds = {
+      minX: -panRef.current.x / zoomRef.current,
+      maxX: (viewportSize.width - panRef.current.x) / zoomRef.current,
+      minY: -panRef.current.y / zoomRef.current,
+      maxY: (viewportSize.height - panRef.current.y) / zoomRef.current,
+    };
+    const startMs = performance.now();
+    setFireballVisual(
+      computeSenseOrbFrame(origin, target, 0.01, chargeIntensity, visibleBounds)
+    );
+    let lastFrame = 0;
+    const tickFireball = (now: number) => {
+      const p = Math.min(1, (now - startMs) / SENSE_ORB_DURATION_MS);
+      if (p >= 1) {
+        fireballFrameRef.current = null;
+        setFireballVisual(null);
+        return;
+      }
+      const frame = Math.floor((now - startMs) / PROJECT_FRAME_MS);
+      if (frame !== lastFrame) {
+        lastFrame = frame;
+        setFireballVisual(computeSenseOrbFrame(origin, target, p, chargeIntensity, visibleBounds));
+      }
+      fireballFrameRef.current = window.requestAnimationFrame(tickFireball);
+    };
+    fireballFrameRef.current = window.requestAnimationFrame(tickFireball);
+  }, [viewportSize.width, viewportSize.height]);
+
   const handlePointerUp = useCallback(
-    (e: React.PointerEvent<SVGSVGElement>) => {
+    (e: Pick<PointerEvent, 'pointerId' | 'metaKey' | 'ctrlKey' | 'type'>) => {
+      if (e.pointerId !== activePointer.current) return;
+      activePointer.current = null;
+      const cancelled = ['pointercancel', 'lostpointercapture', 'blur'].includes(e.type);
       flushPendingPointerMove();
       if (faceplateEaseFrameRef.current !== null) {
         window.cancelAnimationFrame(faceplateEaseFrameRef.current);
@@ -3002,6 +3004,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         svgRef.current.releasePointerCapture(e.pointerId);
       }
       const activeDrag = dragRef.current;
+      let shotPower = 0;
       let faceplateFireOrigin: Point2D | null = null;
       let faceplateFireTarget: Point2D | null = null;
       if (activeDrag?.type === 'faceplate_look') {
@@ -3023,7 +3026,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           faceOuterPoint: outerFaceOrigin,
           spotlightTarget: aimCursor,
         });
-        if (isPinnedRelease) {
+        const distance = Math.hypot(aimCursor.x - activeDrag.startFaceplate.x, aimCursor.y - activeDrag.startFaceplate.y);
+        shotPower = Math.min(1, distance / Math.max(1, activeDrag.maxSeeingRangePx));
+        if (!cancelled && (isPinnedRelease || distance * zoomRef.current >= 4)) {
           faceplateFireOrigin = outerFaceOrigin;
           faceplateFireTarget = aimCursor;
         }
@@ -3081,40 +3086,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         onFaceplateDragChange?.(false);
         onPlanquetteDragChange?.({ isDragging: false, source: null });
         if (faceplateFireOrigin && faceplateFireTarget) {
-          const chargeIntensity = Math.max(
-            0.55,
-            spotlightPhaseRef.current.absorbProgress,
-            spotlightPhaseRef.current.shootProgress
-          );
-          if (fireballFrameRef.current !== null) {
-            window.cancelAnimationFrame(fireballFrameRef.current);
-            fireballFrameRef.current = null;
+          if (e.metaKey || e.ctrlKey) {
+            heldOrb.current = { origin: faceplateFireOrigin, target: faceplateFireTarget, power: shotPower };
+          } else {
+            launchOrb(faceplateFireOrigin, faceplateFireTarget, shotPower);
           }
-          const origin = faceplateFireOrigin;
-          const target = faceplateFireTarget;
-          const visibleBounds = {
-            minX: -panRef.current.x / zoomRef.current,
-            maxX: (viewportSize.width - panRef.current.x) / zoomRef.current,
-            minY: -panRef.current.y / zoomRef.current,
-            maxY: (viewportSize.height - panRef.current.y) / zoomRef.current,
-          };
-          const startMs = performance.now();
-          setFireballVisual(
-            computeSenseOrbFrame(origin, target, 0.01, chargeIntensity, visibleBounds)
-          );
-          const tickFireball = (now: number) => {
-            const p = Math.min(1, (now - startMs) / SENSE_ORB_DURATION_MS);
-            if (p >= 1) {
-              fireballFrameRef.current = null;
-              setFireballVisual(null);
-              return;
-            }
-            setFireballVisual(
-              computeSenseOrbFrame(origin, target, p, chargeIntensity, visibleBounds)
-            );
-            fireballFrameRef.current = window.requestAnimationFrame(tickFireball);
-          };
-          fireballFrameRef.current = window.requestAnimationFrame(tickFireball);
         }
       } else if (
         activeDrag?.type === 'finger_laser' ||
@@ -3133,9 +3109,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           armature: releaseArmature,
           releaseSpeedPxPerSec,
           energy: releaseEnergy,
-          faceplateRelease: activeDrag.type === 'faceplate_look',
-          preservePose: e.metaKey || e.ctrlKey,
-          ...(activeDrag.type === 'finger_laser' && activeDrag.pinnedBoundaryWorld
+          faceplateRelease: faceplateFireOrigin && faceplateFireTarget
+            ? { power: shotPower, direction: Math.sign(faceplateFireTarget.x - faceplateFireOrigin.x) } : undefined,
+          preservePose: !cancelled && (e.metaKey || e.ctrlKey),
+          ...(!cancelled && activeDrag.type === 'finger_laser' && activeDrag.pinnedBoundaryWorld
             ? {
                 laserRelease: {
                   side: activeDrag.side,
@@ -3151,6 +3128,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       }
     },
     [
+      launchOrb,
       flushPendingPointerMove,
       flushTrailingSimWindow,
       flushUpdates,
@@ -3169,6 +3147,17 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     ]
   );
 
+  useEffect(() => {
+    const releaseOnBlur = () => {
+      spacePressedRef.current = false;
+      if (activePointer.current !== null) {
+        handlePointerUp({ pointerId: activePointer.current, type: 'blur', ctrlKey: false, metaKey: false });
+      }
+    };
+    window.addEventListener('blur', releaseOnBlur);
+    return () => window.removeEventListener('blur', releaseOnBlur);
+  }, [handlePointerUp]);
+
   const inkRgb = darkMode ? '240, 234, 248' : '22, 0, 30';
   const paperBg = darkMode ? '#000000' : isCover ? '#CECAC2' : '#EFECE6';
 
@@ -3179,14 +3168,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const wsX = originOffset.x - wsHalf;
   const wsY = originOffset.y - wsHalf;
   const navelCenter = computedJoints.lumbar ?? originOffset;
-  const pressurePlateY = Math.max(
-    computedJoints.footR.y,
-    computedJoints.toeR.endY,
-    computedJoints.footL.y,
-    computedJoints.toeL.endY
-  );
   const staticGroundY = rigSystems.groundY;
-  const activePressurePlateY = rigSystems.pressurePlateY ?? pressurePlateY;
+  const activePressurePlateY = rigSystems.pressurePlateY ?? staticGroundY;
   const isPointGrounded = (y: number) =>
     Math.abs(y - activePressurePlateY) <= GROUND_CONTACT_TOLERANCE_PX;
   const groundedFootCount = [
@@ -3466,6 +3449,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         className="relative w-full h-full block touch-none"
         onContextMenu={(e) => e.preventDefault()}
         onPointerDownCapture={(e) => {
+          if (activePointer.current !== null) {
+            e.stopPropagation();
+            return;
+          }
           if (e.button === 0 && spacePressedRef.current) {
             e.preventDefault();
             e.stopPropagation();
@@ -3479,6 +3466,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             return;
           }
           if (e.button === 0) {
+            const shot = heldOrb.current;
+            heldOrb.current = null;
+            if (shot) launchOrb(shot.origin, shot.target, shot.power);
             onCanvasClick?.();
           }
           if (e.button === 0 && e.target === e.currentTarget) {
@@ -3489,11 +3479,21 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         }}
         onPointerDown={handlePointerDownStage}
         onPointerMove={(e) => {
+          if (activePointer.current !== null && activePointer.current !== e.pointerId) return;
+          if (dragRef.current?.type === 'finger_laser') {
+            const bounds = e.currentTarget.getBoundingClientRect();
+            if (e.clientX < bounds.left || e.clientX >= bounds.right ||
+                e.clientY < bounds.top || e.clientY >= bounds.bottom) {
+              handlePointerUp(e);
+              return;
+            }
+          }
           markCursorMoving();
           queuePointerMove(e.clientX, e.clientY, e.shiftKey);
         }}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onLostPointerCapture={handlePointerUp}
         onPointerLeave={(e) => {
           // A laser aim is a canvas gesture, not a document-level drag. Once
           // the cursor leaves the stage, release it through the normal recoil

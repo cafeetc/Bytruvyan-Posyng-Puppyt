@@ -820,6 +820,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         fill={faceFill}
         stroke={segStroke('pelvis')}
         strokeWidth={segStrokeWidth('pelvis')}
+        data-hip-bridge-control="true"
         data-hip-toggle-state={hipToggle.state}
         style={{ cursor: isPanning ? 'grabbing' : 'ns-resize' }}
         onPointerDown={(e) => {
