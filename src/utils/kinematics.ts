@@ -2217,7 +2217,7 @@ export function solveFingerLaserPointIK(
   // Keep the arm at its existing extension while the fingertip tracks the
   // cursor. The fingertip remains the aiming endpoint; the wrist must not
   // contract toward the shoulder as soon as the fingertip is activated.
-  const desiredWristDist = armSpanPx * 0.88;
+  const desiredWristDist = armSpanPx;
   const wristTargetX = shoulder.x + ux * desiredWristDist;
   const wristTargetY = shoulder.y + uy * desiredWristDist;
 
