@@ -2107,7 +2107,30 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           originOffset,
           { bypassLimits, steps: 2, offhandProgress, groundY: activeGroundY }
         );
-        const nextArmature = interpFrames[interpFrames.length - 1];
+        const rawThumbArmature = interpFrames[interpFrames.length - 1];
+        const startFeet = computeArmature(activeDrag.startArmature, originOffset);
+        const originalPins = rawThumbArmature.pinnedTargets;
+        const groundedThumbArmature = solveChainedPinConstraints(
+          {
+            ...rawThumbArmature,
+            pinnedTargets: {
+              ...(rawThumbArmature.pinnedTargets ?? {}),
+              footR: { x: startFeet.footR.x, y: startFeet.footR.y },
+              footL: { x: startFeet.footL.x, y: startFeet.footL.y },
+            },
+          },
+          originOffset,
+          {
+            excludedIds: [activeDrag.jointId],
+            priorityJointId: activeDrag.jointId,
+            solver: rigSystems.solver,
+            constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+          }
+        );
+        const nextArmature = {
+          ...groundedThumbArmature,
+          pinnedTargets: originalPins,
+        };
         dragRef.current = {
           ...activeDrag,
           goalTarget: nextGoal,
