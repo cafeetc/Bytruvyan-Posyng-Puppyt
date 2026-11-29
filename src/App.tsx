@@ -218,6 +218,7 @@ export default function App() {
   const fingerLaserAnimRef = useRef<number | null>(null);
   const [transitionTelemetry, setTransitionTelemetry] = useState<ProjectionTelemetry | null>(null);
   const historyRef = useRef<ArmatureState[]>([]);
+  const preservedPoseRef = useRef<ArmatureState | null>(null);
   const transitionRef = useRef<{
     from: ArmatureState;
     to: ArmatureState;
@@ -739,6 +740,11 @@ export default function App() {
       }
       commitPoseHistory();
       const currentArmature = releaseInfo?.armature ?? engine.getArmature();
+      if (releaseInfo?.preservePose) {
+        preservedPoseRef.current = structuredClone(currentArmature);
+        engine.setArmature(currentArmature, null);
+        return;
+      }
       const target = createPosePreset('tpose', {
         ...currentArmature,
         rootX: DEFAULT_CANVAS_ORIGIN.x,
@@ -764,6 +770,12 @@ export default function App() {
       fitSymmetricalView,
     ]
   );
+
+  const handleCanvasClick = useCallback(() => {
+    if (!preservedPoseRef.current) return;
+    preservedPoseRef.current = null;
+    handleElastiHoseSnap();
+  }, [handleElastiHoseSnap]);
 
   const handleResetTPose = useCallback(() => {
     handleElastiHoseSnap();
@@ -1563,6 +1575,7 @@ export default function App() {
           onPlanquetteDragChange={handlePlanquetteDragChange}
           onPlanquetteDragMove={handlePlanquetteDragMove}
           onDragEnd={handleElastiHoseSnap}
+          onCanvasClick={handleCanvasClick}
           energyBurstVisual={energyBurstVisual}
           fingerLaserVisual={fingerLaserVisual}
           recoilFrame={recoilFrame}

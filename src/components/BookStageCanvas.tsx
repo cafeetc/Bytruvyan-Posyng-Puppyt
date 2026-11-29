@@ -126,6 +126,7 @@ export interface DragEndReleaseInfo {
   armature: ArmatureState;
   releaseSpeedPxPerSec: number;
   energy: PoseEnergyMetrics;
+  preservePose?: boolean;
   laserRelease?: {
     side: 'R' | 'L';
     tipOrigin: Point2D;
@@ -197,6 +198,7 @@ export interface BookStageCanvasProps {
     shootProgress?: number;
   }) => void;
   onDragEnd?: (info?: DragEndReleaseInfo) => void;
+  onCanvasClick?: () => void;
   energyBurstVisual?: EnergyBurstVisualFrame | null;
   fingerLaserVisual?: FingerLaserVisualState | null;
   recoilFrame?: number;
@@ -397,6 +399,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   onPlanquetteDragChange,
   onPlanquetteDragMove,
   onDragEnd,
+  onCanvasClick,
   energyBurstVisual = null,
   fingerLaserVisual = null,
   recoilFrame = 0,
@@ -2955,6 +2958,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           armature: releaseArmature,
           releaseSpeedPxPerSec,
           energy: releaseEnergy,
+          preservePose: e.metaKey || e.ctrlKey,
           ...(activeDrag.type === 'finger_laser' && activeDrag.pinnedBoundaryWorld
             ? {
                 laserRelease: {
@@ -3306,6 +3310,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             return;
           }
           if (e.button === 0 && e.target === e.currentTarget) {
+            onCanvasClick?.();
             const world = clientToRigWorld(e.clientX, e.clientY);
             const nearestJointId = findNearestJointId(world, computedJointsRef.current);
             if (nearestJointId) onSelectJoint(nearestJointId);
