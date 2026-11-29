@@ -2250,8 +2250,10 @@ export function solveFingerLaserPointIK(
   const tensionRaw = Math.max(0, Math.min(1, (distFromShoulder - armSpanPx * 0.42) / (armSpanPx * 0.58)));
   const tension = tensionRaw * tensionRaw * (3 - 2 * tensionRaw);
   const sideSign = isRight ? 1 : -1;
+  const aimDirectionDeg = Math.atan2(dy, dx) * RAD_TO_DEG;
+  const shoulderSweep = Math.max(-18, Math.min(18, aimDirectionDeg * 0.18));
   const reactionAngles: Partial<Record<JointId, number>> = {
-    [isRight ? 'swivelR' : 'swivelL']: sideSign * 8 * tension,
+    [isRight ? 'swivelR' : 'swivelL']: sideSign * (8 * tension + shoulderSweep * tension),
     [humerusId]: sideSign * 5 * tension,
     // Stronger elbow bend and wrist counter-rotation keep the fingertip
     // aligned with the cursor while preserving a loose, organic response.
