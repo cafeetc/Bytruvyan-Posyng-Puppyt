@@ -1167,7 +1167,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             active.easedTarget,
             nextTarget,
             originOffset,
-            { bypassLimits, steps: 2, offhandProgress, groundY: activeGroundY }
+            { bypassLimits, steps: 2, offhandProgress, groundY: activeGroundY, allowRootTranslation: false }
           )
         : [
             solveThumbLockIK(
@@ -1176,7 +1176,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               nextTarget.x,
               nextTarget.y,
               originOffset,
-              { bypassLimits, offhandProgress, groundY: activeGroundY }
+              { bypassLimits, offhandProgress, groundY: activeGroundY, allowRootTranslation: false }
             ),
           ];
 
@@ -1210,7 +1210,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       dragSessionRef.current.endArmature = finalArmature;
     }
 
-    projectSimulatedPose(finalArmature, nextTarget, { extraFrames: interpFrames });
+    // Thumb lock owns its frame stream. Do not pass these poses through the
+    // generic projection window, which can replay or select stale frames.
+    enqueueUpdate({ armature: finalArmature });
 
     if (planquetteReachActive) {
       const isRight = active.jointId === 'thumbR' || active.jointId === 'thumbTipR';
@@ -1234,7 +1236,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     onPlanquetteDragMove,
     originOffset,
     planquetteReachActive,
-    projectSimulatedPose,
+    enqueueUpdate,
     rigSystems.groundY,
     rigSystems.pressurePlateY,
   ]);

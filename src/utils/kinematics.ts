@@ -2288,6 +2288,7 @@ export function solveThumbLockIK(
     bypassLimits?: boolean;
     offhandProgress?: number;
     groundY?: number;
+    allowRootTranslation?: boolean;
   }
 ): ArmatureState {
   const bypassLimits = options?.bypassLimits ?? false;
@@ -2810,7 +2811,7 @@ export function solveThumbLockIK(
   // Thumb lock is an upper-body gesture. Do not translate the root toward the
   // cursor: that legacy reach compensation is the source of figure-wide foot
   // sliding. Grounding is handled by the caller's temporary stance pins.
-  const allowThumbRootTranslation = true;
+  const allowThumbRootTranslation = options?.allowRootTranslation ?? true;
   if (allowThumbRootTranslation && pullDist > 1e-4) {
     const preTranslateComp = computeArmature(current, canvasOrigin);
     const solvedHandle = preTranslateComp[jointId];
@@ -2986,6 +2987,7 @@ export function interpolateThumbLockSequence(
     steps?: number;
     offhandProgress?: number;
     groundY?: number;
+    allowRootTranslation?: boolean;
   }
 ): ArmatureState[] {
   const dist = Math.hypot(pointB.x - pointA.x, pointB.y - pointA.y);
