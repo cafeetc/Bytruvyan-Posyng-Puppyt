@@ -2135,7 +2135,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         ) {
           thumbLockEaseFrameRef.current = window.requestAnimationFrame(stepThumbLockEaseFrame);
         }
-        enqueueUpdate({ ...cursorPatch });
+        enqueueUpdate({ ...cursorPatch, armature: nextArmature });
         return;
       }
 
@@ -2504,7 +2504,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           secondaryCursorWorld: gate.secondaryCursor,
         });
         projectSimulatedPose(resolvedArmature, liveCursor);
-        enqueueUpdate({ ...cursorPatch });
+        enqueueUpdate({ ...cursorPatch, armature: resolvedArmature });
         return;
       }
 
