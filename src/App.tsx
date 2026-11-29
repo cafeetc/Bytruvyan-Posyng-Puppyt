@@ -50,7 +50,6 @@ import {
   FINGER_LASER_RELEASE_DURATION_MS,
   FINGER_LASER_TOTAL_FRAMES,
   PoseFrame60,
-  computeBurstSequenceDurationMs,
   computeEnergyBurstVisualFrame,
   computeFingerLaserReleaseFrame,
   computePoseEnergy,
@@ -714,8 +713,6 @@ export default function App() {
 
   const handleElastiHoseSnap = useCallback(
     (releaseInfo?: DragEndReleaseInfo) => {
-      const canBurst =
-        introStageRef.current === 'complete' || introStageRef.current === 'welcomed';
       if (introStageRef.current === 'welcomed') {
         setIntroStage('complete');
         if (!cameraRef.current.userEdited) {
@@ -727,10 +724,6 @@ export default function App() {
       }
       commitPoseHistory();
       const currentArmature = releaseInfo?.armature ?? engine.getArmature();
-      const currentComputed = engine.getSnapshot().computedJoints;
-      const energyMetrics =
-        releaseInfo?.energy ?? computePoseEnergy(currentArmature, currentComputed, 0);
-
       const target = createPosePreset('tpose', {
         ...currentArmature,
         rootX: DEFAULT_CANVAS_ORIGIN.x,
@@ -744,15 +737,9 @@ export default function App() {
         return;
       }
 
-      if (canBurst && energyMetrics.isHighEnergy) {
-        const burstDurationMs = computeBurstSequenceDurationMs(energyMetrics.normalized);
-        animateArmatureTo(target, burstDurationMs, 'tpose', 'elastic', {
-          energy: energyMetrics.normalized,
-          centroid: energyMetrics.centroid,
-        });
-      } else {
-        animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
-      }
+      // Snap back with the elastic pose transition only. The energy-burst
+      // overlay causes a visible flash and is not part of the posing action.
+      animateArmatureTo(target, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
     },
     [
       animateArmatureTo,
