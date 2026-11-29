@@ -423,6 +423,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const shiftPressedRef = useRef(false);
+  const spacePressedRef = useRef(false);
 
   const pendingUpdateRef = useRef<{
     hasCursor?: boolean;
@@ -537,6 +538,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   useEffect(() => {
     const onKeyChange = (e: KeyboardEvent) => {
       shiftPressedRef.current = e.shiftKey;
+      if (e.code === 'Space') {
+        spacePressedRef.current = e.type === 'keydown';
+        if (e.type === 'keydown') e.preventDefault();
+      }
     };
     const onBlur = () => {
       shiftPressedRef.current = false;
@@ -3273,6 +3278,12 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         className="relative w-full h-full block touch-none"
         onContextMenu={(e) => e.preventDefault()}
         onPointerDownCapture={(e) => {
+          if (e.button === 0 && spacePressedRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            beginPanDrag(e);
+            return;
+          }
           if (e.button === 0 && e.metaKey && e.shiftKey) {
             e.preventDefault();
             e.stopPropagation();
