@@ -1308,7 +1308,12 @@ export function computeSenseOrbFrame(
   const ux = rawDist > 1e-4 ? dx / rawDist : 0;
   const uy = rawDist > 1e-4 ? dy / rawDist : 1;
   const offscreenDist = computeOffscreenRayDistance(origin, ux, uy, viewportWorldBounds);
-  const launchDist = Math.max(offscreenDist, rawDist + 480, 1400);
+  const bounds = viewportWorldBounds;
+  const edgeDistances = bounds ? [
+    ux > 1e-6 ? (bounds.maxX - origin.x) / ux : ux < -1e-6 ? (bounds.minX - origin.x) / ux : Infinity,
+    uy > 1e-6 ? (bounds.maxY - origin.y) / uy : uy < -1e-6 ? (bounds.minY - origin.y) / uy : Infinity,
+  ].filter((distance) => distance >= 0) : [];
+  const launchDist = edgeDistances.length ? Math.min(...edgeDistances) : offscreenDist;
   const target: Point2D = {
     x: origin.x + ux * launchDist,
     y: origin.y + uy * launchDist,
@@ -1317,7 +1322,7 @@ export function computeSenseOrbFrame(
 
   const power = Math.max(0.2, Math.min(1, chargeIntensity));
   // Drag distance/charge controls how aggressively the projectile reaches the edge.
-  const travelEase = 1 - Math.pow(1 - p, 1.1 + power * 0.7);
+  const travelEase = 1 - Math.pow(1 - Math.min(1, p / 0.7), 1.1 + power * 0.7);
   const tailLagP = Math.max(0, p - 0.08) / 0.92;
   const tailEase = 1 - Math.pow(1 - tailLagP, 1.45);
   const head: Point2D = {
@@ -1331,7 +1336,7 @@ export function computeSenseOrbFrame(
 
   const chargeBoost = 0.95 + Math.max(0.2, Math.min(1, chargeIntensity)) * 0.4;
   // Keep the impact fragments visible for roughly four projected frames.
-  const fadeOut = p < 0.83 ? 1 : Math.max(0, 1 - (p - 0.83) / 0.17);
+  const fadeOut = p < 0.7 ? 1 : Math.max(0, 1 - (p - 0.7) / 0.3);
   const coreRadiusPx = (26 + Math.sin(Math.min(1, p * 1.4) * Math.PI) * 7) * chargeBoost;
   const haloRadiusPx = coreRadiusPx * (2.4 + p * 0.55);
   const impactProgress = p <= 0.45 ? p / 0.45 : 1;
@@ -1341,7 +1346,7 @@ export function computeSenseOrbFrame(
   const embers: SenseOrbEmber[] = [-18, -8, 0, 9, 19].map((spreadDeg, idx) => {
     const emberRad = ((angleDeg + spreadDeg) * Math.PI) / 180;
     const lag = 18 + idx * 14 + p * 56;
-    const shatterP = Math.max(0, (p - 0.86) / 0.14);
+    const shatterP = Math.max(0, (p - 0.7) / 0.3);
     return {
       x: head.x - Math.cos(emberRad) * lag + Math.sin(idx * 4.7) * shatterP * 18,
       y: head.y - Math.sin(emberRad) * lag + shatterP * shatterP * (34 + idx * 11),
@@ -1358,9 +1363,9 @@ export function computeSenseOrbFrame(
     head,
     tail,
     angleDeg,
-    coreRadiusPx,
-    haloRadiusPx,
-    opacity: fadeOut,
+    coreRadiusPx: p >= 0.7 ? 0 : coreRadiusPx,
+    haloRadiusPx: p >= 0.7 ? 0 : haloRadiusPx,
+    opacity: p >= 0.7 ? 0 : fadeOut,
     impactRingRadiusPx,
     impactRingOpacity,
     embers,
