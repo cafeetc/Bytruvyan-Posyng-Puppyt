@@ -2244,6 +2244,34 @@ export function solveFingerLaserPointIK(
     );
   }
 
+  // Laser aiming recruits the full local arm chain as tension rises. These
+  // small, side-symmetric reactions keep the shoulder swivel, bicep, forearm,
+  // wrist, and thumb visibly connected to the actual laser target.
+  const tension = Math.max(0, Math.min(1, (distFromShoulder - armSpanPx * 0.62) / (armSpanPx * 0.38)));
+  const sideSign = isRight ? 1 : -1;
+  const reactionAngles: Partial<Record<JointId, number>> = {
+    [isRight ? 'swivelR' : 'swivelL']: sideSign * 8 * tension,
+    [humerusId]: sideSign * 5 * tension,
+    [isRight ? 'forearmR' : 'forearmL']: -sideSign * 7 * tension,
+    [handId]: sideSign * 4 * tension,
+    [isRight ? 'thumbR' : 'thumbL']: sideSign * 6 * tension,
+  };
+  for (const [jointId, delta] of Object.entries(reactionAngles) as Array<[JointId, number]>) {
+    const joint = current.joints[jointId];
+    if (!joint || joint.mode === 'PIN' || joint.physicsMode === 'rigid') continue;
+    const nextAngle = joint.localAngle + delta;
+    current = {
+      ...current,
+      joints: {
+        ...current.joints,
+        [jointId]: {
+          ...joint,
+          localAngle: applyJointAngleConstraint(nextAngle, current.continuousSpin),
+        },
+      },
+    };
+  }
+
   // Align wrist and finger collinearly along the ray from wrist to the laser target dot
   const afterArmComp = computeArmature(current, canvasOrigin);
   const wristAfter = afterArmComp[handId];
