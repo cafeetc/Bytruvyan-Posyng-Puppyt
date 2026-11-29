@@ -1024,6 +1024,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         : outwardLocal;
       const activatedArmature: ArmatureState = {
         ...curArmature,
+        // Local thumb FK must start from a clean constraint set. Legacy
+        // thumb-lock foot/thumb pins otherwise replay one stale pose on the
+        // first move after activation.
+        pinnedTargets: undefined,
         joints: {
           ...curArmature.joints,
           [targetJointId]: { ...runtime, localAngle: initialLocal },
