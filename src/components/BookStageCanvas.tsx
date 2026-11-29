@@ -1000,6 +1000,53 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     [clientToRigWorld, safeSetPointerCapture, setActiveDrag]
   );
 
+  const startThumbRotation = useCallback(
+    (e: React.PointerEvent, targetJointId: 'thumbR' | 'thumbL') => {
+      const curArmature = armatureRef.current;
+      const runtime = curArmature.joints[targetJointId];
+      const spec = JOINT_SPEC_MAP[targetJointId];
+      if (!runtime || !spec || spec.locked || runtime.mode === 'PIN' || runtime.physicsMode === 'rigid') {
+        return;
+      }
+      const isRight = targetJointId === 'thumbR';
+      const finger = computedJointsRef.current[isRight ? 'fingerR' : 'fingerL'];
+      const thumb = computedJointsRef.current[targetJointId];
+      const outwardWorld = finger.worldAngle - (isRight ? 90 : -90);
+      const outwardDelta = shortestAngleDelta(thumb.worldAngle, outwardWorld);
+      const limits = spec.limits;
+      const outwardLocal = applyJointAngleConstraint(
+        runtime.localAngle + outwardDelta,
+        curArmature.continuousSpin
+      );
+      const initialLocal = limits
+        ? Math.max(limits[0], Math.min(limits[1], outwardLocal))
+        : outwardLocal;
+      const activatedArmature: ArmatureState = {
+        ...curArmature,
+        joints: {
+          ...curArmature.joints,
+          [targetJointId]: { ...runtime, localAngle: initialLocal },
+        },
+      };
+      armatureRef.current = activatedArmature;
+      enqueueUpdate({ armature: activatedArmature });
+
+      const world = clientToRigWorld(e.clientX, e.clientY);
+      const dist = Math.hypot(world.x - thumb.x, world.y - thumb.y);
+      safeSetPointerCapture(e.pointerId);
+      setActiveDrag({
+        type: 'fk_rotate',
+        targetJointId,
+        pivotX: thumb.x,
+        pivotY: thumb.y,
+        lastCursorDeg:
+          dist >= 4 ? (Math.atan2(world.y - thumb.y, world.x - thumb.x) * 180) / Math.PI : null,
+        rawAngle: initialLocal,
+      });
+    },
+    [clientToRigWorld, enqueueUpdate, safeSetPointerCapture, setActiveDrag]
+  );
+
   const startLegDrag = useCallback(
     (
       e: React.PointerEvent,
@@ -1594,7 +1641,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         jointId === 'thumbTipL' ||
         jointId === 'thumbL'
       ) {
-        startCumulativeFKRotate(e, jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL');
+        if (jointId === 'thumbR' || jointId === 'thumbL') {
+          startThumbRotation(e, jointId);
+        }
         return;
         const isRight = jointId === 'thumbTipR' || jointId === 'thumbR';
         const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
@@ -1810,7 +1859,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         jointId === 'thumbL' ||
         jointId === 'thumbTipL'
       ) {
-        startCumulativeFKRotate(e, jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL');
+        if (jointId === 'thumbR' || jointId === 'thumbL') {
+          startThumbRotation(e, jointId);
+        }
         return;
         const isRight = jointId === 'thumbR' || jointId === 'thumbTipR';
         const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';

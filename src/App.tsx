@@ -1688,7 +1688,7 @@ export default function App() {
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Thumb Lock</dt>
                 <dd className="text-[#E9DFF3]">
-                  Drag a thumb or thumb tip to draw the figure inward toward the lock while the offhand meets the thumb base over six frames.
+                  Drag a thumb joint to rotate it outward from the finger; thumb tips are passive endpoints.
                 </dd>
               </div>
               <div>
@@ -1713,7 +1713,7 @@ export default function App() {
             className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
           >
             <span className="font-vera text-[11.5px] text-[#F4EFF9] truncate">
-              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumbs for thumb lock · Shift bypasses limits
+              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift bypasses limits
             </span>
             <button
               type="button"
