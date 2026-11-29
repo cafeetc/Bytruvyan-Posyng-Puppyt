@@ -2635,6 +2635,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 targetY,
                 originOffset,
                 {
+                  groundY: rigSystems.floorSnap ? rigSystems.pressurePlateY ?? rigSystems.groundY : undefined,
                   solver: rigSystems.solver,
                   softDamp: !bypassLimits,
                   constrainLimits: bypassLimits ? false : rigSystems.softLimits,

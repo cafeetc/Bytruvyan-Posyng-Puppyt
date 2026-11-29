@@ -3348,6 +3348,56 @@ export function solveCompensatedLegIK(
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
   options?: {
     solver?: 'analytical' | 'fabrik' | 'ccd';
+    groundY?: number;
+    softDamp?: boolean;
+    constrainLimits?: boolean;
+  }
+): ArmatureState {
+  const floor = options?.groundY;
+  if (floor === undefined || !effectorId.startsWith('foot')) {
+    return solveLegReach(startState, effectorId, targetX, targetY, canvasOrigin, options);
+  }
+  const joints = computeArmature(startState, canvasOrigin);
+  const foot = joints[effectorId];
+  const toe = joints[effectorId.endsWith('R') ? 'toeR' : 'toeL'];
+  const length = Math.hypot(foot.x - toe.x, foot.y - toe.y);
+  const heelLift = Math.max(0, foot.y - targetY);
+  const runtime = startState.joints[effectorId];
+  if (length < 1 || !heelLift || runtime.mode === 'PIN' || runtime.physicsMode === 'rigid' ||
+      Math.min(Math.abs(floor - toe.y), Math.abs(floor - foot.y)) > GROUND_CONTACT_TOLERANCE_PX) {
+    return solveLegReach(startState, effectorId, targetX, targetY, canvasOrigin, options);
+  }
+
+  // Lower the forefoot into contact as the heel rises, then pivot about it.
+  // A deliberate step unloads the toe as the requested ankle leaves its arc.
+  const load = Math.min(1, heelLift / Math.max(1, Math.abs(floor - toe.y)));
+  const pivotY = toe.y + (floor - toe.y) * load;
+  const vx = targetX - toe.x, vy = targetY - pivotY;
+  const distance = Math.max(0.001, Math.hypot(vx, vy));
+  const release = Math.min(1, Math.abs(distance - length) / (length * 0.55));
+  const weight = load * (1 - release * release * (3 - 2 * release));
+  const ankleX = targetX + (toe.x + length * vx / distance - targetX) * weight;
+  const ankleY = targetY + (pivotY + length * vy / distance - targetY) * weight;
+  const next = solveLegReach(startState, effectorId, ankleX, ankleY, canvasOrigin, options);
+  const solved = computeArmature(next, canvasOrigin);
+  const ankle = solved[effectorId], end = solved[toe.id];
+  const correction = shortestAngleDelta(Math.atan2(end.y - ankle.y, end.x - ankle.x) * RAD_TO_DEG,
+    Math.atan2(pivotY - ankle.y, toe.x - ankle.x) * RAD_TO_DEG);
+  const angle = next.joints[effectorId].localAngle + correction * weight;
+  return { ...next, joints: { ...next.joints, [effectorId]: { ...next.joints[effectorId],
+    localAngle: options?.constrainLimits ? clampJointToLimits(effectorId, angle, next.continuousSpin) :
+      applyJointAngleConstraint(angle, next.continuousSpin) } } };
+}
+
+function solveLegReach(
+  startState: ArmatureState,
+  effectorId: 'footR' | 'footL' | 'toeR' | 'toeL',
+  targetX: number,
+  targetY: number,
+  canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
+  options?: {
+    solver?: 'analytical' | 'fabrik' | 'ccd';
+    groundY?: number;
     softDamp?: boolean;
     constrainLimits?: boolean;
   }
@@ -3372,7 +3422,7 @@ export function solveCompensatedLegIK(
   const startComp = computeArmature(startState, canvasOrigin);
   const startCenters = computeBodyBalanceCenters(startComp);
   const groundY = canvasOrigin.y + computeProportionalCanons().eightHeadTotalPx / 2;
-  const floorY = Math.max(
+  const floorY = options?.groundY ?? Math.max(
     groundY,
     startComp.footR.y,
     startComp.toeR.y,
@@ -3385,13 +3435,7 @@ export function solveCompensatedLegIK(
     floorY,
     stanceSide
   );
-  const stancePin: GroundContactPin = {
-    x: startComp[stanceFootId].x,
-    y: startComp[stanceFootId].y,
-    jointId: stanceFootId,
-    supportWeight: rawContactPin.supportWeight ?? 1,
-    worldAngle: startComp[stanceFootId].worldAngle,
-  };
+  const stancePin = rawContactPin;
 
   const stanceFootRt = startState.joints[stanceFootId];
   const isStanceMovable =

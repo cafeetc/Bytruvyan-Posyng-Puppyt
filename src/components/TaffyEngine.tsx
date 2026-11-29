@@ -39,6 +39,25 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     let previous: ArmatureState, start: ArmatureState;
     const reported = new Set<string>();
     let priorPressure = 0;
+    let userPointer: number | null = null;
+    let resumeAfter = 0;
+    const yieldCanvas = (event: PointerEvent) => {
+      if (!event.isTrusted || !(event.target instanceof Element) ||
+          !event.target.closest('[data-world-canvas]')) return;
+      if (event.type === 'pointerdown') userPointer = event.pointerId;
+      resumeAfter = performance.now() + 1800;
+      if (held) send('pointercancel', canvas);
+      held = false;
+      if (frame !== 0) cycle++;
+      frame = 0;
+    };
+    const releaseUser = (event: PointerEvent) => {
+      if (event.isTrusted && userPointer === event.pointerId) {
+        userPointer = null;
+        resumeAfter = performance.now() + 1800;
+      }
+    };
+    const blur = () => { userPointer = null; };
     const pressure = () => {
       const node = canvas.querySelector('[data-joint-dot="swivelR"]') || canvas.querySelector('[data-joint-dot]');
       return Math.max(...['data-shoulder-swivel-pressure', 'data-neck-collar-pressure', 'data-collar-resistance']
@@ -67,6 +86,7 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
       });
     };
     function tick() {
+      if (userPointer !== null || performance.now() < resumeAfter) { timer = window.setTimeout(tick, 100); return; }
       let delay = 1000 / 24;
       if (frame === 0) {
         canvas = document.querySelector('[data-world-canvas]')!;
@@ -88,6 +108,18 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
         const range = joint.startsWith('finger') ? bounds.width * 0.42 : 85;
         dx = Math.max(bounds.left + 4, Math.min(bounds.right - 4, x + Math.cos(angle) * range)) - x;
         dy = Math.max(bounds.top + 4, Math.min(bounds.bottom - 4, y + Math.sin(angle) * range)) - y;
+        // Lift feet, flex the trunk, and extend the pointing hand toward a sight line.
+        if (/^(foot|toe|shin|femur)/.test(joint)) {
+          dx = Math.sign(bounds.x + bounds.width / 2 - x) * range * 0.25;
+          dy = -range * 0.65;
+        } else if (/fingerTip/.test(joint)) {
+          dx = (x < bounds.x + bounds.width / 2 ? -1 : 1) * range;
+          dy = -range * (0.25 + 0.15 * Math.sin(angle));
+        } else if (kind === 'data-pressure-plate' || kind.includes('magnet')) {
+          dx = 0;
+        }
+        dx = Math.max(bounds.left + 4 - x, Math.min(bounds.right - 4 - x, dx));
+        dy = Math.max(bounds.top + 4 - y, Math.min(bounds.bottom - 4 - y, dy));
         start = structuredClone(readPose());
         previous = start;
         moved = false;
@@ -95,7 +127,8 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
         held = true;
         setStatus(id);
       } else if (frame <= 30) {
-        const t = (1 - Math.cos(Math.PI * frame / 30)) / 2;
+        const progress = Math.min(1, frame / 26);
+        const t = progress ** 3 * (10 - 15 * progress + 6 * progress ** 2);
         const lastX = cx, lastY = cy;
         cx = x + dx * t;
         cy = y + dy * t;
@@ -134,8 +167,21 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
       frame++;
       timer = window.setTimeout(tick, delay);
     }
+    document.addEventListener('pointermove', yieldCanvas, true);
+    document.addEventListener('pointerdown', yieldCanvas, true);
+    window.addEventListener('pointerup', releaseUser, true);
+    window.addEventListener('pointercancel', releaseUser, true);
+    window.addEventListener('blur', blur);
     timer = window.setTimeout(tick, 600);
-    return () => { clearTimeout(timer); if (held) send('pointercancel', canvas); };
+    return () => {
+      document.removeEventListener('pointermove', yieldCanvas, true);
+      document.removeEventListener('pointerdown', yieldCanvas, true);
+      window.removeEventListener('pointerup', releaseUser, true);
+      window.removeEventListener('pointercancel', releaseUser, true);
+      window.removeEventListener('blur', blur);
+      clearTimeout(timer);
+      if (held) send('pointercancel', canvas);
+    };
   }, [running, readPose]);
   function download() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(bugs, null, 2)], { type: 'application/json' }));
