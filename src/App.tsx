@@ -1598,6 +1598,14 @@ export default function App() {
             <span>{constraints.showDorsalSpines ?? false ? 'Back' : 'Front'}</span>
           </button>
 
+          <span
+            data-testid="pose-diagnostics"
+            title="Live pose energy and constraint diagnostics"
+            className="hidden xl:inline font-typewriter text-[9px] text-[#9F8EAA] tabular-nums"
+          >
+            E:{Math.round(computePoseEnergy(engine.getArmature()).normalized * 100)}% · {constraints.floorSnap ? 'GROUND' : 'FREE'}
+          </span>
+
           <span className="h-4 w-px bg-[#EBE0F5]/14 mx-0.5" aria-hidden="true" />
 
           <button
