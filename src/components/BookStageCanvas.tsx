@@ -2673,6 +2673,34 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 constrainLimits: bypassLimits ? false : rigSystems.softLimits,
               });
         let resolvedArmature = nextArmature;
+        if (isLegEffector && rigSystems.floorSnap && activeDrag.startArmature) {
+          const baseline = computeArmature(activeDrag.startArmature, originOffset);
+          const groundY = rigSystems.pressurePlateY ?? rigSystems.groundY;
+          const contacts = [
+            getGroundContactPin(baseline.footR, baseline.toeR, groundY, 'R'),
+            getGroundContactPin(baseline.footL, baseline.toeL, groundY, 'L'),
+          ].filter(
+            (pin) => (pin.supportWeight ?? 0) > 0 && pin.jointId !== activeDrag.jointId
+          );
+          if (contacts.length > 0) {
+            const temporaryPins = Object.fromEntries(
+              contacts.map((pin) => [pin.jointId, { x: pin.x, y: pin.y }])
+            );
+            const grounded = solveChainedPinConstraints(
+              {
+                ...nextArmature,
+                pinnedTargets: { ...(nextArmature.pinnedTargets ?? {}), ...temporaryPins },
+              },
+              originOffset,
+              {
+                excludedIds: [activeDrag.jointId],
+                solver: rigSystems.solver,
+                constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+              }
+            );
+            resolvedArmature = { ...grounded, pinnedTargets: nextArmature.pinnedTargets };
+          }
+        }
         if (curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
           resolvedArmature = solveChainedPinConstraints(nextArmature, originOffset, {
             excludedIds: [activeDrag.jointId],
