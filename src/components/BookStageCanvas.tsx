@@ -127,6 +127,7 @@ export interface DragEndReleaseInfo {
   releaseSpeedPxPerSec: number;
   energy: PoseEnergyMetrics;
   preservePose?: boolean;
+  faceplateRelease?: boolean;
   laserRelease?: {
     side: 'R' | 'L';
     tipOrigin: Point2D;
@@ -3110,6 +3111,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           armature: releaseArmature,
           releaseSpeedPxPerSec,
           energy: releaseEnergy,
+          faceplateRelease: activeDrag.type === 'faceplate_look',
           preservePose: e.metaKey || e.ctrlKey,
           ...(activeDrag.type === 'finger_laser' && activeDrag.pinnedBoundaryWorld
             ? {

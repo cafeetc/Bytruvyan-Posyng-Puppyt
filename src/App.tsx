@@ -763,13 +763,38 @@ export default function App() {
         engine.setArmature(currentArmature, null);
         return;
       }
-      const target = createPosePreset('tpose', {
+      let target = createPosePreset('tpose', {
         ...currentArmature,
         rootX: DEFAULT_CANVAS_ORIGIN.x,
         rootY: DEFAULT_CANVAS_ORIGIN.y,
         isAnchorPinned: true,
         hipToggleSign: 1,
       });
+
+      if (releaseInfo?.faceplateRelease) {
+        const power = Math.max(0, Math.min(1, releaseInfo.energy.normalized));
+        const reaction = power * power;
+        const recoilSide = releaseInfo.releaseSpeedPxPerSec >= 0 ? 1 : -1;
+        const reactionAngles: Partial<Record<string, number>> = {
+          swivelR: 24 * reaction * recoilSide,
+          swivelL: -24 * reaction * recoilSide,
+          humerusR: 34 * reaction * recoilSide,
+          humerusL: -34 * reaction * recoilSide,
+          forearmR: 22 * reaction * recoilSide,
+          forearmL: -22 * reaction * recoilSide,
+        };
+        target = {
+          ...target,
+          joints: Object.fromEntries(
+            Object.entries(target.joints).map(([id, joint]) => [
+              id,
+              reactionAngles[id] === undefined
+                ? joint
+                : { ...joint, localAngle: joint.localAngle + reactionAngles[id] },
+            ])
+          ) as ArmatureState['joints'],
+        };
+      }
 
       if (releaseInfo?.laserRelease) {
         animateFingerLaserRelease(currentArmature, target, releaseInfo.laserRelease);
