@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPoseEngine } from '../engine/PoseEngine';
 import {
+  DEFAULT_FINGER_GUN_CAPACITY,
   GOLDEN_RATIO_INV,
   REVOLVER_HAMMER_NOTCHES_DEG,
   computeGoldenScreenAnchor,
@@ -12,6 +13,7 @@ import {
   consumeInkBullet,
   getThumbCockedDeg,
   isThumbEligibleForFingerGunHammer,
+  loadSingleInkBullet,
   setInkBulletCapacity,
   stepHandHammerInertia,
 } from './fingerGuns';
@@ -110,6 +112,19 @@ test('hand hammer inertia applies light spring impulse and settles cleanly to re
 });
 
 test('ink bullets system supports 1 to Infinity and consumes properly', () => {
+  const defaultGun = createInitialInkBulletsState();
+  assert.equal(DEFAULT_FINGER_GUN_CAPACITY, 1);
+  assert.equal(defaultGun.capacity, 1);
+  assert.equal(defaultGun.remaining, 1);
+
+  const afterDefaultShot = consumeInkBullet(defaultGun);
+  assert.equal(afterDefaultShot.didConsume, true);
+  assert.equal(afterDefaultShot.nextState.remaining, 0);
+
+  const reloadedOne = loadSingleInkBullet(afterDefaultShot.nextState);
+  assert.equal(reloadedOne.remaining, 1);
+  assert.equal(loadSingleInkBullet(reloadedOne).remaining, 1);
+
   const initial = createInitialInkBulletsState(6);
   assert.equal(initial.capacity, 6);
   assert.equal(initial.remaining, 6);

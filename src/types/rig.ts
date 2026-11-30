@@ -325,6 +325,7 @@ export interface RigSystemsConfig {
   groundY: number;
   pressurePlateY?: number;
   solver: 'analytical' | 'fabrik' | 'ccd';
+  interactionMode?: 'ik' | 'fk';
   showDorsalSpines?: boolean;
 }
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { JOINT_SPEC_MAP, REPO_STRAIN_CRIMSON } from '../data/digitalRig';
 import {
   GROUND_CONTACT_TOLERANCE_PX,
@@ -110,21 +110,27 @@ import {
   shouldRenderPencilLines,
 } from '../utils/pencilStrokes';
 import {
+  DEFAULT_FINGER_GUN_CAPACITY,
+  FingerGunShotEffect,
   GOLDEN_RATIO_INV,
   GUN_SMOKE_DURATION_MS,
   GunSmokeParticle,
   HandInertiaState,
   InkBulletsState,
+  ONE_FRAME_FLASH_MS,
   REVOLVER_HAMMER_NOTCHES_DEG,
   computeGoldenScreenAnchor,
   computeNextHammerClickAction,
   computeRevolverHammerAngle,
   consumeInkBullet,
   createGunSmokeCloud,
+  createInitialInkBulletsState,
   getThumbCockedDeg,
   isThumbEligibleForFingerGunHammer,
+  loadSingleInkBullet,
   stepGunSmokeCloud,
   stepHandHammerInertia,
+  thumbLocalFromCockedDeg,
 } from '../utils/fingerGuns';
 
 export interface FingerLaserVisualState {
@@ -461,16 +467,32 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [viewportSize, setViewportSize] = useState({ width: 1440, height: 820 });
+  const [viewportSize, setViewportSize] = useState(() =>
+    typeof window !== 'undefined'
+      ? {
+          width: Math.max(320, Math.round(window.innerWidth)),
+          height: Math.max(240, Math.round(window.innerHeight - 84)),
+        }
+      : { width: 1440, height: 820 }
+  );
   const [dragState, setDragState] = useState<ActiveDragState | null>(null);
   const dragRef = useRef<ActiveDragState | null>(null);
   const pencilModeRef = useRef(pencilMode);
   pencilModeRef.current = pencilMode;
   const fingerGunsModeRef = useRef(fingerGunsMode);
   fingerGunsModeRef.current = fingerGunsMode;
+  const inkBulletsRef = useRef<InkBulletsState>(
+    inkBullets ?? createInitialInkBulletsState(DEFAULT_FINGER_GUN_CAPACITY)
+  );
+  inkBulletsRef.current = inkBullets ?? inkBulletsRef.current;
   const handInertiaRef = useRef<(HandInertiaState & { appliedOffsetDeg: number }) | null>(null);
   const handInertiaRafRef = useRef<number | null>(null);
   const handInertiaPrevMsRef = useRef<number | null>(null);
+  const [gunShotEffects, setGunShotEffects] = useState<FingerGunShotEffect[]>([]);
+  const gunShotEffectsRef = useRef<FingerGunShotEffect[]>([]);
+  gunShotEffectsRef.current = gunShotEffects;
+  const gunSmokeRafRef = useRef<number | null>(null);
+  const gunSmokePrevMsRef = useRef<number | null>(null);
   const onPencilStrokesChangeRef = useRef(onPencilStrokesChange);
   onPencilStrokesChangeRef.current = onPencilStrokesChange;
   const activePencilStrokeIdRef = useRef<string | null>(null);
@@ -511,9 +533,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   } | null>(null);
   const pointerMoveFrameRef = useRef<number | null>(null);
   const faceplateEaseFrameRef = useRef<number | null>(null);
+  const faceplateEaseLastMsRef = useRef<number | null>(null);
   const spotlightPhaseFrameRef = useRef<number | null>(null);
   const activePointer = useRef<number | null>(null);
   const heldOrb = useRef<{ origin: Point2D; target: Point2D; power: number } | null>(null);
+  const [loadedHoverBrushVisual, setLoadedHoverBrushVisual] = useState<{
+    pin: Point2D;
+    cursor: Point2D;
+  } | null>(null);
   const fireballFrameRef = useRef<number | null>(null);
   const cursorStopTimerRef = useRef<number | null>(null);
   const lastFaceplateGazeRef = useRef<Point2D | null>(null);
@@ -648,6 +675,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       if (handInertiaRafRef.current !== null) {
         window.cancelAnimationFrame(handInertiaRafRef.current);
         handInertiaRafRef.current = null;
+      }
+      if (gunSmokeRafRef.current !== null) {
+        window.cancelAnimationFrame(gunSmokeRafRef.current);
+        gunSmokeRafRef.current = null;
       }
       if (cursorStopTimerRef.current !== null) {
         window.clearTimeout(cursorStopTimerRef.current);
@@ -841,7 +872,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     }, CURSOR_STOP_DELAY_MS);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
@@ -861,6 +892,108 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const canons = useMemo(() => computeProportionalCanons(), []);
   const originOffset = useMemo(() => ({ x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 }), []);
   const figureBounds = useMemo(() => getFigureBounds(computedJoints), [computedJoints]);
+
+  const fireFingerGunShot = useCallback(
+    (side: 'R' | 'L', shotArmature: ArmatureState) => {
+      const { nextState, didConsume } = consumeInkBullet(inkBulletsRef.current);
+      inkBulletsRef.current = nextState;
+      onInkBulletsChange?.(nextState);
+
+      const comp = computeArmature(shotArmature, originOffset);
+      const fingerId: 'fingerR' | 'fingerL' = side === 'R' ? 'fingerR' : 'fingerL';
+      const fingerTipId: 'fingerTipR' | 'fingerTipL' =
+        side === 'R' ? 'fingerTipR' : 'fingerTipL';
+      const fingerPos = comp[fingerId];
+      const muzzlePos = comp[fingerTipId];
+      const rawDx = muzzlePos.x - fingerPos.x;
+      const rawDy = muzzlePos.y - fingerPos.y;
+      const rawLen = Math.hypot(rawDx, rawDy);
+      const aimDir =
+        rawLen > 1e-4
+          ? { x: rawDx / rawLen, y: rawDy / rawLen }
+          : { x: side === 'R' ? -1 : 1, y: 0 };
+
+      const activeZoom = Math.max(0.15, zoomRef.current);
+      const screenWorldBounds = {
+        left: -panRef.current.x / activeZoom,
+        right: (viewportSize.width - panRef.current.x) / activeZoom,
+        top: -panRef.current.y / activeZoom,
+        bottom: (viewportSize.height - panRef.current.y) / activeZoom,
+      };
+      const anchor = computeGoldenScreenAnchor({
+        fingerTipWorld: { x: muzzlePos.x, y: muzzlePos.y },
+        aimDir,
+        screenWorldBounds,
+      });
+
+      const nowMs = performance.now();
+      const shotId = `shot-${side}-${Math.round(nowMs)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
+      const particles = didConsume
+        ? createGunSmokeCloud({
+            shotId,
+            muzzle: { x: muzzlePos.x, y: muzzlePos.y },
+            aimDir,
+            seedOffset: (Math.round(nowMs) % 97) + 1,
+          })
+        : [];
+
+      triggerHandInertiaImpulse(
+        side,
+        didConsume ? (side === 'R' ? 3.4 : -3.4) : side === 'R' ? 1.15 : -1.15
+      );
+
+      const nextShot: FingerGunShotEffect = {
+        id: shotId,
+        side,
+        createdAtMs: nowMs,
+        muzzle: { x: muzzlePos.x, y: muzzlePos.y },
+        aimDir,
+        dryFire: !didConsume,
+        goldenTarget: anchor.goldenTarget,
+        nearestBoundary: anchor.nearestBoundary,
+        boundaryKind: anchor.boundaryKind,
+        particles,
+      };
+      const updatedShots = [...gunShotEffectsRef.current.slice(-4), nextShot];
+      gunShotEffectsRef.current = updatedShots;
+      setGunShotEffects(updatedShots);
+
+      if (gunSmokeRafRef.current !== null) return;
+      gunSmokePrevMsRef.current = nowMs;
+
+      const stepSmoke = (now: number) => {
+        const prevMs = gunSmokePrevMsRef.current ?? now;
+        gunSmokePrevMsRef.current = now;
+        const dtSec = Math.max(0.004, Math.min(0.05, (now - prevMs) / 1000));
+        const activeShots = gunShotEffectsRef.current
+          .filter((shot) => now - shot.createdAtMs < GUN_SMOKE_DURATION_MS)
+          .map((shot) =>
+            shot.particles.length > 0
+              ? { ...shot, particles: stepGunSmokeCloud(shot.particles, dtSec) }
+              : shot
+          );
+        gunShotEffectsRef.current = activeShots;
+        setGunShotEffects(activeShots);
+        if (activeShots.length > 0) {
+          gunSmokeRafRef.current = window.requestAnimationFrame(stepSmoke);
+        } else {
+          gunSmokeRafRef.current = null;
+          gunSmokePrevMsRef.current = null;
+        }
+      };
+
+      gunSmokeRafRef.current = window.requestAnimationFrame(stepSmoke);
+    },
+    [
+      onInkBulletsChange,
+      originOffset,
+      triggerHandInertiaImpulse,
+      viewportSize.height,
+      viewportSize.width,
+    ]
+  );
 
   const endlessBounds = useMemo(() => {
     const overscan = Math.max(480, 420 / Math.max(0.15, zoom));
@@ -1188,7 +1321,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         fingerGunHammerEligible = isThumbEligibleForFingerGunHammer(
           side,
           runtime.localAngle,
-          fingerDeg
+          fingerDeg,
+          22
         );
         if (fingerGunHammerEligible) {
           fingerGunNotchIndex = computeRevolverHammerAngle({
@@ -1259,11 +1393,18 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const stepFaceplateEaseFrame = useCallback(() => {
     faceplateEaseFrameRef.current = null;
     const active = dragRef.current;
-    if (!active || active.type !== 'faceplate_look' || active.pinnedBoundaryWorld !== null) return;
+    if (!active || active.type !== 'faceplate_look' || active.pinnedBoundaryWorld !== null) {
+      faceplateEaseLastMsRef.current = null;
+      return;
+    }
+    const now = performance.now();
+    const dtMs = Math.min(50, Math.max(4, now - (faceplateEaseLastMsRef.current ?? now - 16.67)));
+    faceplateEaseLastMsRef.current = now;
     const dx = active.targetCursorWorld.x - active.easedCursorWorld.x;
     const dy = active.targetCursorWorld.y - active.easedCursorWorld.y;
     const rem = Math.hypot(dx, dy);
     if (rem <= 0.4) {
+      faceplateEaseLastMsRef.current = null;
       if (rem > 1e-3) {
         const finalCursor = active.targetCursorWorld;
         dragRef.current = { ...active, easedCursorWorld: finalCursor };
@@ -1284,7 +1425,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       return;
     }
 
-    const alpha = 0.34;
+    const alpha = 1 - Math.exp(-dtMs / 42);
     const nextRawCursor = {
       x: active.easedCursorWorld.x + dx * alpha,
       y: active.easedCursorWorld.y + dy * alpha,
@@ -1369,6 +1510,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     (e: React.PointerEvent<SVGElement>) => {
       e.stopPropagation();
       shiftPressedRef.current = e.shiftKey;
+      activePencilStrokeIdRef.current = null;
+      setLoadedHoverBrushVisual(null);
       onSelectJoint('lip');
       const curArmature = armatureRef.current;
       const runtime = curArmature.joints.lip;
@@ -1550,6 +1693,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       if (!lumbarRt || lumbarRt.mode === 'PIN' || lumbarRt.physicsMode === 'rigid') return;
 
       onSelectJoint('lumbar');
+      if (rigSystems.interactionMode === 'fk' || e.shiftKey) {
+        startCumulativeFKRotate(e, 'lumbar');
+        return;
+      }
       const world = clientToRigWorld(e.clientX, e.clientY);
       const joints = computedJointsRef.current;
       const groundY = rigSystems.pressurePlateY ?? rigSystems.groundY;
@@ -1571,9 +1718,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       clientToRigWorld,
       onSelectJoint,
       rigSystems.groundY,
+      rigSystems.interactionMode,
       rigSystems.pressurePlateY,
       safeSetPointerCapture,
       setActiveDrag,
+      startCumulativeFKRotate,
     ]
   );
 
@@ -1645,7 +1794,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
   const handlePointerDownJoint = useCallback(
     (e: React.PointerEvent<SVGGElement>, jointId: JointId) => {
-      const interactionMode = classifyPoseInteraction(e.shiftKey);
+      const interactionMode =
+        rigSystems.interactionMode === 'fk'
+          ? 'fk'
+          : classifyPoseInteraction(e.shiftKey);
       shiftPressedRef.current = e.shiftKey;
       if (jointId === 'lip') {
         beginFaceplateLookDrag(e);
@@ -1862,6 +2014,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       onPlanquetteDragChange,
       onPlanquetteDragMove,
       onSelectJoint,
+      rigSystems.interactionMode,
       safeSetPointerCapture,
       setActiveDrag,
       startCumulativeFKRotate,
@@ -1878,12 +2031,31 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       }
       e.stopPropagation();
       onSelectJoint(jointId);
+      const curArmature = armatureRef.current;
+      if (rigSystems.interactionMode === 'fk' || e.shiftKey) {
+        let targetId: JointId =
+          jointId === 'clavOuterR'
+            ? 'braceR'
+            : jointId === 'clavOuterL'
+            ? 'braceL'
+            : jointId;
+        const boneSpec = JOINT_SPEC_MAP[targetId];
+        if (boneSpec?.isTip || boneSpec?.locked) {
+          let cur: JointId | null = boneSpec.parentId;
+          while (cur && JOINT_SPEC_MAP[cur]?.locked) {
+            cur = JOINT_SPEC_MAP[cur].parentId;
+          }
+          if (cur) targetId = cur;
+        }
+        const targetRt = curArmature.joints[targetId];
+        if (!targetRt || targetRt.mode === 'PIN' || targetRt.physicsMode === 'rigid') return;
+        startCumulativeFKRotate(e, targetId);
+        return;
+      }
       if (jointId === 'pelvis') {
         beginWaistBalanceDrag(e);
         return;
       }
-
-      const curArmature = armatureRef.current;
       const world = clientToRigWorld(e.clientX, e.clientY);
       const screen = clientToScreenLocal(e.clientX, e.clientY);
 
@@ -2029,6 +2201,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       onPlanquetteDragChange,
       onPlanquetteDragMove,
       onSelectJoint,
+      rigSystems.interactionMode,
       safeSetPointerCapture,
       setActiveDrag,
       startCumulativeFKRotate,
@@ -2061,6 +2234,43 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
       const activeDrag = dragRef.current;
       if (!activeDrag) {
+        if (pencilModeRef.current && heldOrb.current && onPencilStrokesChangeRef.current) {
+          const gate = computeVitruvianCircleBoundaryPin(
+            originOffset,
+            canons.vitruvianCircleRadius,
+            world,
+            null
+          );
+          heldOrb.current = { ...heldOrb.current, target: world };
+          if (gate.isPinned && gate.pinnedPoint && gate.secondaryCursor) {
+            if (!activePencilStrokeIdRef.current) {
+              activePencilStrokeIdRef.current = `pencil-face-${Date.now()}-${Math.random()
+                .toString(36)
+                .slice(2, 7)}`;
+            }
+            const strokeId = activePencilStrokeIdRef.current;
+            onPencilStrokesChangeRef.current((prev) =>
+              appendPencilPoint(
+                prev,
+                strokeId,
+                'face',
+                gate.secondaryCursor!,
+                undefined,
+                undefined,
+                true
+              )
+            );
+            setLoadedHoverBrushVisual({
+              pin: gate.pinnedPoint,
+              cursor: gate.secondaryCursor,
+            });
+          } else {
+            activePencilStrokeIdRef.current = null;
+            setLoadedHoverBrushVisual((prev) => (prev ? null : prev));
+          }
+        } else {
+          setLoadedHoverBrushVisual((prev) => (prev ? null : prev));
+        }
         enqueueUpdate(cursorPatch);
         return;
       }
@@ -2199,6 +2409,25 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           };
           armatureRef.current = nextArmature;
           setActivePlusWorld(gate.secondaryCursor);
+          if (pencilModeRef.current && onPencilStrokesChangeRef.current) {
+            if (!activePencilStrokeIdRef.current) {
+              activePencilStrokeIdRef.current = `pencil-face-${Date.now()}-${Math.random()
+                .toString(36)
+                .slice(2, 7)}`;
+            }
+            const strokeId = activePencilStrokeIdRef.current;
+            onPencilStrokesChangeRef.current((prev) =>
+              appendPencilPoint(
+                prev,
+                strokeId,
+                'face',
+                gate.secondaryCursor!,
+                undefined,
+                undefined,
+                true
+              )
+            );
+          }
           const nextComp = computeArmature(nextArmature, originOffset);
           const faceplateRadiusPx =
             30 * 0.85 * Math.max(0.5, nextArmature.joints.lip?.scaleWidth ?? 1);
@@ -2298,14 +2527,19 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           enqueueUpdate({ ...cursorPatch, armature: nextArmature });
           return;
         }
+        activePencilStrokeIdRef.current = null;
         const goalCursor = easeFaceplateSeeingCursor(
           activeDrag.startFaceplate,
           world,
           activeDrag.maxSeeingRangePx
         );
+        const nowMs = performance.now();
+        const easeDtMs = Math.min(50, Math.max(4, nowMs - (faceplateEaseLastMsRef.current ?? nowMs - 16.67)));
+        faceplateEaseLastMsRef.current = nowMs;
+        const easeAlpha = 1 - Math.exp(-easeDtMs / 42);
         const easedCursor = {
-          x: activeDrag.easedCursorWorld.x + (goalCursor.x - activeDrag.easedCursorWorld.x) * 0.42,
-          y: activeDrag.easedCursorWorld.y + (goalCursor.y - activeDrag.easedCursorWorld.y) * 0.42,
+          x: activeDrag.easedCursorWorld.x + (goalCursor.x - activeDrag.easedCursorWorld.x) * easeAlpha,
+          y: activeDrag.easedCursorWorld.y + (goalCursor.y - activeDrag.easedCursorWorld.y) * easeAlpha,
         };
         const target = easeFaceplateSeeingCursor(
           activeDrag.startFaceplate,
@@ -2960,7 +3194,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     setFireballVisual(
       computeSenseOrbFrame(origin, target, 0.01, chargeIntensity, visibleBounds)
     );
-    let lastFrame = 0;
     const tickFireball = (now: number) => {
       const p = Math.min(1, (now - startMs) / SENSE_ORB_DURATION_MS);
       if (p >= 1) {
@@ -2968,11 +3201,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         setFireballVisual(null);
         return;
       }
-      const frame = Math.floor((now - startMs) / PROJECT_FRAME_MS);
-      if (frame !== lastFrame) {
-        lastFrame = frame;
-        setFireballVisual(computeSenseOrbFrame(origin, target, p, chargeIntensity, visibleBounds));
-      }
+      setFireballVisual(computeSenseOrbFrame(origin, target, p, chargeIntensity, visibleBounds));
       fireballFrameRef.current = window.requestAnimationFrame(tickFireball);
     };
     fireballFrameRef.current = window.requestAnimationFrame(tickFireball);
@@ -2988,6 +3217,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         window.cancelAnimationFrame(faceplateEaseFrameRef.current);
         faceplateEaseFrameRef.current = null;
       }
+      faceplateEaseLastMsRef.current = null;
       if (simPipelineRef.current.idleFlushTimer !== null) {
         window.clearTimeout(simPipelineRef.current.idleFlushTimer);
         simPipelineRef.current.idleFlushTimer = null;
@@ -3112,13 +3342,37 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             );
             armatureRef.current = finalReleaseArmature;
             onUpdateArmature(finalReleaseArmature);
-            triggerHandInertiaImpulse(side, clickAction.handImpulseDeg);
-            preserveHammerPose = !clickAction.didFireHammer;
+            if (clickAction.didFireHammer) {
+              fireFingerGunShot(side, finalReleaseArmature);
+              preserveHammerPose = false;
+            } else {
+              const chambered = loadSingleInkBullet(inkBulletsRef.current);
+              inkBulletsRef.current = chambered;
+              onInkBulletsChange?.(chambered);
+              triggerHandInertiaImpulse(side, clickAction.handImpulseDeg);
+              preserveHammerPose = true;
+            }
           } else {
             const curThumbDeg = finalReleaseArmature.joints[activeDrag.targetJointId]?.localAngle ?? 0;
             const curFingerDeg = finalReleaseArmature.joints[fingerId]?.localAngle ?? 0;
-            if (getThumbCockedDeg(side, curThumbDeg, curFingerDeg) > 0) {
-              preserveHammerPose = true;
+            const cockedDeg = getThumbCockedDeg(side, curThumbDeg, curFingerDeg);
+            if (cockedDeg > 4) {
+              const droppedThumbLocal = thumbLocalFromCockedDeg(
+                side,
+                curFingerDeg,
+                -22.5,
+                Boolean(finalReleaseArmature.continuousSpin)
+              );
+              finalReleaseArmature = applyDigitSeparationCoupling(
+                finalReleaseArmature,
+                activeDrag.targetJointId,
+                droppedThumbLocal,
+                { bypassLimits: Boolean(finalReleaseArmature.continuousSpin) }
+              );
+              armatureRef.current = finalReleaseArmature;
+              onUpdateArmature(finalReleaseArmature);
+              fireFingerGunShot(side, finalReleaseArmature);
+              preserveHammerPose = false;
             }
           }
         } else if (
@@ -3182,6 +3436,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       originOffset,
       planquetteReachActive,
       setActiveDrag,
+      fireFingerGunShot,
       triggerHandInertiaImpulse,
       viewportSize.height,
       viewportSize.width,
@@ -3204,7 +3459,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       spotlightPhaseState.absorbProgress,
       spotlightPhaseState.shootProgress,
       fireballVisual?.active ? 1 : 0,
-      dragState?.type === 'faceplate_look' ? 0.72 : 0
+      dragState?.type === 'faceplate_look' ? 0.72 : 0,
+      loadedHoverBrushVisual ? 0.85 : 0
     );
     const laserAct =
       dragState?.type === 'finger_laser' ||
@@ -3213,13 +3469,21 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       forceActiveLaserSide !== null
         ? 1
         : 0;
-    return Math.max(0, Math.min(1, Math.max(faceCannonAct, laserAct)));
+    const gunAct =
+      gunShotEffects.some((shot) => !shot.dryFire)
+        ? 1
+        : gunShotEffects.length > 0
+        ? 0.65
+        : 0;
+    return Math.max(0, Math.min(1, Math.max(faceCannonAct, laserAct, gunAct)));
   }, [
     dragState?.type,
     dualLaserVisual,
     fingerLaserVisual?.active,
     fireballVisual?.active,
     forceActiveLaserSide,
+    gunShotEffects,
+    loadedHoverBrushVisual,
     spotlightPhaseState.absorbProgress,
     spotlightPhaseState.shootProgress,
   ]);
@@ -3493,7 +3757,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           pin: dragState.pinnedBoundaryWorld,
           cursor: dragState.secondaryCursorWorld,
         }
+      : pencilMode && loadedHoverBrushVisual
+      ? loadedHoverBrushVisual
       : null;
+  const activeBrushLaser = pencilMode && activePinVisual ? activePinVisual : null;
 
   return (
     <div
@@ -3626,6 +3893,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           if (e.button === 0) {
             const shot = heldOrb.current;
             heldOrb.current = null;
+            activePencilStrokeIdRef.current = null;
+            setLoadedHoverBrushVisual(null);
             if (shot) launchOrb(shot.origin, shot.target, shot.power);
             onCanvasClick?.();
           }
@@ -3661,6 +3930,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             return;
           }
           flushPendingPointerMove();
+          setLoadedHoverBrushVisual(null);
+          activePencilStrokeIdRef.current = null;
           if (cursorStopTimerRef.current !== null) {
             window.clearTimeout(cursorStopTimerRef.current);
             cursorStopTimerRef.current = null;
@@ -4090,13 +4361,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             <g data-pencil-strokes="true" pointerEvents="none">
               <defs>
                 {pencilStrokes.map((stroke) => {
+                  if (stroke.id !== activePencilStrokeIdRef.current) return null;
                   const p0 = stroke.points[0];
                   const pLast = stroke.points[stroke.points.length - 1];
                   const sameSpot = Math.hypot(pLast.x - p0.x, pLast.y - p0.y) < 1;
                   const displayStops = resolvePencilDisplayStops(
                     stroke.stops,
                     greyscaleMode,
-                    stroke.id === activePencilStrokeIdRef.current
+                    true
                   );
                   return (
                     <linearGradient
@@ -4117,21 +4389,38 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               </defs>
               {pencilStrokes.map((stroke) => {
                 const pathD = buildStrokePathD(stroke.points);
+                const isActiveStroke = stroke.id === activePencilStrokeIdRef.current;
                 const displayStops = resolvePencilDisplayStops(
                   stroke.stops,
                   greyscaleMode,
-                  stroke.id === activePencilStrokeIdRef.current
+                  isActiveStroke
                 );
+                const settledStrokeColor = darkMode
+                  ? stroke.side === 'L'
+                    ? '#4ADE80'
+                    : '#C084FC'
+                  : resolvePlacedStrokeColor(stroke.side, greyscaleMode);
+                const isBoldBrush = Boolean(stroke.isBold || stroke.side === 'face');
                 return (
                   <path
                     key={stroke.id}
                     data-pencil-stroke-id={stroke.id}
                     data-pencil-stroke-side={stroke.side}
+                    data-pencil-stroke-bold={isBoldBrush ? 'true' : 'false'}
+                    data-pencil-stroke-settled={isActiveStroke ? 'false' : 'true'}
                     data-pencil-stroke-stops={displayStops.join(',')}
                     d={pathD}
                     fill="none"
-                    stroke={`url(#pencil-stroke-grad-${stroke.id})`}
-                    strokeWidth={3.6}
+                    stroke={
+                      isActiveStroke
+                        ? `url(#pencil-stroke-grad-${stroke.id})`
+                        : settledStrokeColor
+                    }
+                    strokeWidth={
+                      isBoldBrush
+                        ? BOLD_LASER_VISION_STROKE_WIDTH
+                        : STANDARD_PENCIL_STROKE_WIDTH
+                    }
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeOpacity={0.94}
@@ -4403,7 +4692,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   y2={beam.end.y}
                   stroke={isPencilBeam ? `url(#${pencilGradId})` : '#22C55E'}
                   strokeOpacity={isPencilBeam ? 0.65 : 0.38}
-                  strokeWidth={isPencilBeam ? 6.2 : 4.2}
+                  strokeWidth={isPencilBeam ? 3.1 : 4.2}
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -4414,7 +4703,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   y2={beam.end.y}
                   stroke={isPencilBeam ? `url(#${pencilGradId})` : '#ECFDF5'}
                   strokeOpacity={0.98}
-                  strokeWidth={isPencilBeam ? 2.6 : 1.35}
+                  strokeWidth={isPencilBeam ? 1.3 : 1.35}
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -4528,7 +4817,169 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 </g>
               );
             })}
-          {activePinVisual && (
+          {gunShotEffects.map((shot) => {
+            const elapsedMs = Math.max(0, performance.now() - shot.createdAtMs);
+            const smokeProgress = Math.min(1, elapsedMs / GUN_SMOKE_DURATION_MS);
+            const flashVisible = !shot.dryFire && elapsedMs <= ONE_FRAME_FLASH_MS * 2.5;
+            const flashFade = flashVisible
+              ? Math.max(0.25, 1 - elapsedMs / (ONE_FRAME_FLASH_MS * 2.5))
+              : 0;
+            const smokeFade = Math.pow(Math.max(0, 1 - smokeProgress), 1.35);
+            const dryFade = Math.max(0, 1 - elapsedMs / GUN_SMOKE_DURATION_MS);
+            const angleDeg = (Math.atan2(shot.aimDir.y, shot.aimDir.x) * 180) / Math.PI;
+            return (
+              <g
+                key={shot.id}
+                data-finger-gun-shot={shot.side}
+                data-dry-fire={shot.dryFire ? 'true' : 'false'}
+                pointerEvents="none"
+              >
+                {flashVisible && (
+                  <>
+                    <line
+                      x1={shot.muzzle.x}
+                      y1={shot.muzzle.y}
+                      x2={shot.goldenTarget.x}
+                      y2={shot.goldenTarget.y}
+                      stroke="#F59E0B"
+                      strokeOpacity={0.78 * flashFade}
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <line
+                      x1={shot.muzzle.x}
+                      y1={shot.muzzle.y}
+                      x2={shot.goldenTarget.x}
+                      y2={shot.goldenTarget.y}
+                      stroke="#FEF08A"
+                      strokeOpacity={0.96 * flashFade}
+                      strokeWidth={1.35}
+                      strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <g
+                      transform={`translate(${shot.muzzle.x.toFixed(2)}, ${shot.muzzle.y.toFixed(2)}) rotate(${angleDeg.toFixed(1)})`}
+                      opacity={flashFade}
+                    >
+                      <polygon
+                        points="0,-5 18,0 0,5 7,12 -3,3 -10,0 -3,-3 7,-12"
+                        fill="#FEF08A"
+                        stroke="#F59E0B"
+                        strokeWidth={1.1}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </g>
+                    <g
+                      transform={`translate(${shot.goldenTarget.x.toFixed(2)}, ${shot.goldenTarget.y.toFixed(2)})`}
+                      opacity={flashFade}
+                    >
+                      <circle r={11 * flashFade + 3} fill="#F59E0B" fillOpacity={0.34} />
+                      <circle r={4.5} fill="#FEF08A" fillOpacity={0.95} />
+                    </g>
+                  </>
+                )}
+                {shot.particles.map((p: GunSmokeParticle) => (
+                  <path
+                    key={p.id}
+                    d={p.inkBlotPathD}
+                    transform={`translate(${p.x.toFixed(2)}, ${p.y.toFixed(2)}) rotate(${p.rotationDeg.toFixed(1)}) scale(${p.radius.toFixed(2)})`}
+                    fill={p.colorHex}
+                    fillOpacity={Math.max(0, Math.min(1, p.baseOpacity * smokeFade))}
+                  />
+                ))}
+                {shot.dryFire && (
+                  <text
+                    x={shot.muzzle.x}
+                    y={shot.muzzle.y - 14 - elapsedMs * 0.04}
+                    textAnchor="middle"
+                    fill={darkMode ? '#FCA5A5' : '#DC2626'}
+                    fillOpacity={dryFade}
+                    fontSize={11 / Math.max(0.6, zoom)}
+                    fontWeight={700}
+                    style={{ fontFamily: 'monospace' }}
+                  >
+                    EMPTY · RELOAD
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          {activeBrushLaser && (
+            <g data-face-brush-laser="true" pointerEvents="none">
+              <defs>
+                <linearGradient
+                  id="face-brush-laser-grad"
+                  gradientUnits="userSpaceOnUse"
+                  x1={activeBrushLaser.pin.x}
+                  y1={activeBrushLaser.pin.y}
+                  x2={
+                    Math.hypot(
+                      activeBrushLaser.cursor.x - activeBrushLaser.pin.x,
+                      activeBrushLaser.cursor.y - activeBrushLaser.pin.y
+                    ) < 1
+                      ? activeBrushLaser.pin.x + 1
+                      : activeBrushLaser.cursor.x
+                  }
+                  y2={activeBrushLaser.cursor.y}
+                >
+                  <stop offset="0%" stopColor={PENCIL_LASER_VISION_STOPS[0]} />
+                  <stop offset="50%" stopColor={PENCIL_LASER_VISION_STOPS[1]} />
+                  <stop offset="100%" stopColor={PENCIL_LASER_VISION_STOPS[2]} />
+                </linearGradient>
+              </defs>
+              <line
+                data-brush-laser-glow="true"
+                x1={activeBrushLaser.pin.x}
+                y1={activeBrushLaser.pin.y}
+                x2={activeBrushLaser.cursor.x}
+                y2={activeBrushLaser.cursor.y}
+                stroke="url(#face-brush-laser-grad)"
+                strokeOpacity={0.72}
+                strokeWidth={6.2}
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              <line
+                data-brush-laser-core="true"
+                x1={activeBrushLaser.pin.x}
+                y1={activeBrushLaser.pin.y}
+                x2={activeBrushLaser.cursor.x}
+                y2={activeBrushLaser.cursor.y}
+                stroke="url(#face-brush-laser-grad)"
+                strokeOpacity={0.98}
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              <circle
+                data-vitruvian-pin-anchor="true"
+                cx={activeBrushLaser.pin.x}
+                cy={activeBrushLaser.pin.y}
+                r={6.5 / Math.max(0.45, zoom)}
+                fill="#9333EA"
+                fillOpacity={0.86}
+                stroke="#F3E8FF"
+                strokeWidth={1.6}
+                vectorEffect="non-scaling-stroke"
+              />
+              <g
+                data-face-brush-dot="true"
+                transform={`translate(${activeBrushLaser.cursor.x.toFixed(2)}, ${activeBrushLaser.cursor.y.toFixed(2)}) scale(${1 / Math.max(0.65, zoom)})`}
+              >
+                <circle r={11.5} fill={PENCIL_LASER_VISION_STOPS[0]} fillOpacity={0.36} />
+                <circle
+                  r={4.6}
+                  fill={PENCIL_LASER_VISION_STOPS[1]}
+                  fillOpacity={0.96}
+                  stroke={PENCIL_LASER_VISION_STOPS[2]}
+                  strokeWidth={1.4}
+                />
+                <circle r={1.6} fill="#FFFFFF" />
+              </g>
+            </g>
+          )}
+          {activePinVisual && !activeBrushLaser && (
             <g data-calibration-tether="true" pointerEvents="none">
               <line
                 data-calibration-line="true"

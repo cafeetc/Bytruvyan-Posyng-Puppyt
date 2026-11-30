@@ -1327,10 +1327,13 @@ export function computeSenseOrbFrame(
 
   const power = Math.max(0.2, Math.min(1, chargeIntensity));
   // Drag distance/charge controls how aggressively the projectile reaches the edge.
-  const frame = Math.min(ORB_FRAMES, Math.floor(p * ORB_FRAMES + 1e-8));
-  const flight = Math.min(1, frame / SENSE_ORB_FLIGHT_FRAMES);
-  const impact = frame >= SENSE_ORB_FLIGHT_FRAMES;
-  const fall = (frame - SENSE_ORB_FLIGHT_FRAMES + 1) / SENSE_ORB_SHATTER_FRAMES;
+  const frameFloat = p * ORB_FRAMES;
+  const flight = Math.min(1, frameFloat / SENSE_ORB_FLIGHT_FRAMES);
+  const impact = p >= SENSE_ORB_FLIGHT_FRAMES / ORB_FRAMES - 1e-8;
+  const fall = Math.max(
+    0,
+    (frameFloat - SENSE_ORB_FLIGHT_FRAMES + 1) / SENSE_ORB_SHATTER_FRAMES
+  );
   const travelEase = 1 - Math.pow(1 - flight, 1.1 + power * 0.7);
   const tailLagP = Math.max(0, p - 0.08) / 0.92;
   const tailEase = 1 - Math.pow(1 - tailLagP, 1.45);

@@ -5,8 +5,8 @@ export type PencilSide = 'R' | 'L' | 'face';
 
 export type PencilStopTuple = readonly [string, string, string];
 
-export const STANDARD_PENCIL_STROKE_WIDTH = 1.8; // Half as thick as original (3.6 -> 1.8)
-export const BOLD_LASER_VISION_STROKE_WIDTH = 5.4; // Bold line maker for laser vision!
+export const STANDARD_PENCIL_STROKE_WIDTH = 1.8; // Finger pencil width (half of original 3.6)
+export const BOLD_LASER_VISION_STROKE_WIDTH = 3.6; // Bold Brush width (2x finger pencil)
 
 export interface PencilStroke {
   id: string;
@@ -34,18 +34,15 @@ export const PLACED_STROKE_DARK_GREEN = '#14532D';
 
 export function resolvePlacedStrokeColor(
   side: PencilSide,
-  greyscaleMode = false
+  _greyscaleMode = false
 ): string {
-  if (greyscaleMode) {
-    return side === 'L' ? '#2A2D2B' : '#2D2930';
-  }
   if (side === 'R') {
-    return PLACED_STROKE_DARK_PURPLE; // Screen-left arm normalizes to dark purple
+    return PLACED_STROKE_DARK_PURPLE; // Screen-left arm settles to dark purple
   }
   if (side === 'L') {
-    return PLACED_STROKE_DARK_GREEN; // Screen-right arm normalizes to dark green
+    return PLACED_STROKE_DARK_GREEN; // Screen-right arm settles to dark green
   }
-  return PLACED_STROKE_DARK_PURPLE; // Face laser vision bold lines normalize to dark purple
+  return PLACED_STROKE_DARK_PURPLE; // Face Brush bold lines settle to dark purple
 }
 
 export const PENCIL_LEAVE_HAND_THRESHOLD_PX = 14;

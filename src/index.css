@@ -132,8 +132,7 @@
 }
 
 .studio-header {
-  min-height: 54px;
-  padding-inline: clamp(14px, 2.3vw, 34px);
+  /* height and horizontal padding handled responsively in App.tsx */
 }
 
 .studio-footer {
@@ -199,11 +198,6 @@
 }
 
 @media (max-width: 640px) {
-  .studio-header {
-    min-height: 48px;
-    padding-inline: 10px;
-  }
-
   .studio-footer {
     min-height: 42px;
     padding-inline: 10px;

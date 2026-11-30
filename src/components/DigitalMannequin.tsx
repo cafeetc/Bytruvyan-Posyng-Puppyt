@@ -587,7 +587,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             transform: `scale(${spotlightMetrics.scale * (1 - 0.82 * absorbEased)})`,
             transformOrigin: '0px 0px',
             transition:
-              absorbEased > 0.01 ? undefined : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+              isFaceplateActive || isMotionActive || absorbEased > 0.01
+                ? undefined
+                : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           <circle
@@ -1583,7 +1585,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             r={38}
             fill={palette.faceplateBackGlowHex}
             fillOpacity={darkMode ? 0.34 : 0.40}
-            filter="url(#bitruvius-ink-bleed)"
+            filter={isMotionActive || suppressHeavyFilter ? undefined : 'url(#bitruvius-ink-bleed)'}
             pointerEvents="none"
             vectorEffect="non-scaling-stroke"
           />

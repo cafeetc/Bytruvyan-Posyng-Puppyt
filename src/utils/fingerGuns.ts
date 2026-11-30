@@ -71,7 +71,9 @@ export interface FingerGunShotEffect {
   particles: GunSmokeParticle[];
 }
 
-export function createInitialInkBulletsState(capacity = 6): InkBulletsState {
+export const DEFAULT_FINGER_GUN_CAPACITY = 1;
+
+export function createInitialInkBulletsState(capacity = DEFAULT_FINGER_GUN_CAPACITY): InkBulletsState {
   const normalized = normalizeInkBulletCapacity(capacity);
   return {
     capacity: normalized,
@@ -125,6 +127,16 @@ export function consumeInkBullet(state: InkBulletsState): {
       remaining: state.remaining - 1,
     },
     didConsume: true,
+  };
+}
+
+export function loadSingleInkBullet(state: InkBulletsState): InkBulletsState {
+  if (!Number.isFinite(state.capacity)) {
+    return state;
+  }
+  return {
+    capacity: state.capacity,
+    remaining: Math.min(state.capacity, Math.max(0, state.remaining) + 1),
   };
 }
 
