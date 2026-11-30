@@ -15,19 +15,18 @@ import {
   RigSystemsConfig,
 } from '../types/rig';
 import {
-  THUMB_LOCK_OFFHAND_FRAMES,
   DEFAULT_TOGGLE_TRANSITION_MS,
   FaceplateLookCollarHold,
   HIP_BRIDGE_LINK_STAGE_PX,
   LegDragSourceRole,
   applyCollarSwivelDragInput,
+  applyDigitSeparationCoupling,
   applyJointAngleConstraint,
   clampPelvisRotationAboveHips,
   computeArmature,
   captureLimbBends,
   getPhysicsMultiplier,
   interpolateArmatures,
-  interpolateThumbLockSequence,
   normalizeAngleDeg,
   setArmReverseSwivel,
   setJointMode,
@@ -46,7 +45,6 @@ import {
   solveLegDragWithCompensation,
   solvePlanquetteArmReach,
   solvePressurePlateContact,
-  solveThumbLockIK,
   solveToggleHinge2Link,
   solveTorsoBalance,
   solveWaistBalanceHula,
@@ -133,7 +131,7 @@ export interface DragEndReleaseInfo {
   cancelled?: boolean;
   altKey?: boolean;
   gazeTarget?: Point2D;
-  faceplateRelease?: { power: number; direction: number; gazePoint?: Point2D };
+  faceplateRelease?: { power: number; direction: number; aimVector: Point2D; gazePoint?: Point2D };
   laserRelease?: {
     side: 'R' | 'L';
     tipOrigin: Point2D;
@@ -222,6 +220,8 @@ export interface BookStageCanvasProps {
   transitionTelemetry?: ProjectionTelemetry | null;
   showCanvasGuides?: boolean;
   onHoverJoint?: (id: JointId | null) => void;
+  hitRadiusMultiplier?: number;
+  isLowPerformance?: boolean;
 }
 
 const LIGHT_INK_OPACITY = {
@@ -265,16 +265,6 @@ type ActiveDragState =
       startArmature?: ArmatureState;
       offsetX: number;
       offsetY: number;
-    }
-  | {
-      type: 'thumb_lock';
-      jointId: 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL';
-      startArmature: ArmatureState;
-      offsetX: number;
-      offsetY: number;
-      goalTarget: Point2D;
-      easedTarget: Point2D;
-      offhandSimStep: number;
     }
   | {
       type: 'faceplate_look';
@@ -433,6 +423,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   transitionTelemetry = null,
   showCanvasGuides = true,
   onHoverJoint,
+  hitRadiusMultiplier = 1,
+  isLowPerformance = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -475,7 +467,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   } | null>(null);
   const pointerMoveFrameRef = useRef<number | null>(null);
   const faceplateEaseFrameRef = useRef<number | null>(null);
-  const thumbLockEaseFrameRef = useRef<number | null>(null);
   const spotlightPhaseFrameRef = useRef<number | null>(null);
   const limbPickup = useRef<{ bends?: ReturnType<typeof captureLimbBends>; stance?: GroundContactPin }>({});
   const activePointer = useRef<number | null>(null);
@@ -602,10 +593,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       if (faceplateEaseFrameRef.current !== null) {
         window.cancelAnimationFrame(faceplateEaseFrameRef.current);
         faceplateEaseFrameRef.current = null;
-      }
-      if (thumbLockEaseFrameRef.current !== null) {
-        window.cancelAnimationFrame(thumbLockEaseFrameRef.current);
-        thumbLockEaseFrameRef.current = null;
       }
       if (spotlightPhaseFrameRef.current !== null) {
         window.cancelAnimationFrame(spotlightPhaseFrameRef.current);
@@ -1018,28 +1005,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
   const startThumbRotation = useCallback(
     (e: React.PointerEvent, targetJointId: 'thumbR' | 'thumbL') => {
-      const curArmature = armatureRef.current;
-      const runtime = curArmature.joints[targetJointId];
-      const spec = JOINT_SPEC_MAP[targetJointId];
-      if (!runtime || !spec || spec.locked || runtime.mode === 'PIN' || runtime.physicsMode === 'rigid') {
-        return;
-      }
-      const thumb = computedJointsRef.current[targetJointId];
-      const initialLocal = runtime.localAngle;
-      const world = clientToRigWorld(e.clientX, e.clientY);
-      const dist = Math.hypot(world.x - thumb.x, world.y - thumb.y);
-      safeSetPointerCapture(e.pointerId);
-      setActiveDrag({
-        type: 'fk_rotate',
-        targetJointId,
-        pivotX: thumb.x,
-        pivotY: thumb.y,
-        lastCursorDeg:
-          dist >= 4 ? (Math.atan2(world.y - thumb.y, world.x - thumb.x) * 180) / Math.PI : null,
-        rawAngle: initialLocal,
-      });
+      startCumulativeFKRotate(e, targetJointId);
     },
-    [clientToRigWorld, enqueueUpdate, safeSetPointerCapture, setActiveDrag]
+    [startCumulativeFKRotate]
   );
 
   const startLegDrag = useCallback(
@@ -1139,7 +1107,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       target.y,
       originOffset,
       active.collarHold,
-      { groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
+      {
+        groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
+        pullTarget: active.targetCursorWorld ?? { x: clampedCursor.x + active.offsetX, y: clampedCursor.y + active.offsetY },
+      }
     );
     dragRef.current = {
       ...active,
@@ -1178,114 +1149,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     enqueueUpdate({ armature: nextArmature });
     faceplateEaseFrameRef.current = window.requestAnimationFrame(stepFaceplateEaseFrame);
   }, [enqueueUpdate, onFaceplateDragMove, onPlanquetteDragMove, originOffset, rigSystems.groundY, rigSystems.pressurePlateY]);
-
-  const THUMB_LOCK_OFFHAND_SIM_TOTAL = THUMB_LOCK_OFFHAND_FRAMES * SIM_FRAMES_PER_PROJECTED; // 6 projected frames = 30 sim frames
-
-  const stepThumbLockEaseFrame = useCallback(() => {
-    thumbLockEaseFrameRef.current = null;
-    const active = dragRef.current;
-    if (!active || active.type !== 'thumb_lock') return;
-
-    const bypassLimits = shiftPressedRef.current;
-    const dx = active.goalTarget.x - active.easedTarget.x;
-    const dy = active.goalTarget.y - active.easedTarget.y;
-    const rem = Math.hypot(dx, dy);
-    const nextOffhandSimStep = Math.min(THUMB_LOCK_OFFHAND_SIM_TOTAL, active.offhandSimStep + 1);
-    const offhandProgress = nextOffhandSimStep / THUMB_LOCK_OFFHAND_SIM_TOTAL;
-    const activeGroundY = rigSystems.pressurePlateY ?? rigSystems.groundY;
-
-    const alpha = rem > 0.4 ? 0.36 : 1;
-    const nextTarget: Point2D =
-      rem <= 0.4
-        ? active.goalTarget
-        : { x: active.easedTarget.x + dx * alpha, y: active.easedTarget.y + dy * alpha };
-    const previousArmature = armatureRef.current;
-    const previousFeet = computeArmature(previousArmature, originOffset);
-
-    const interpFrames =
-      rem > 0.4
-        ? interpolateThumbLockSequence(
-            previousArmature,
-            active.jointId,
-            active.easedTarget,
-            nextTarget,
-            originOffset,
-            { bypassLimits, steps: 2, offhandProgress, groundY: activeGroundY, allowRootTranslation: false }
-          )
-        : [
-            solveThumbLockIK(
-              previousArmature,
-              active.jointId,
-              nextTarget.x,
-              nextTarget.y,
-              originOffset,
-              { bypassLimits, offhandProgress, groundY: activeGroundY, allowRootTranslation: false }
-            ),
-          ];
-
-    const rawThumbArmature = interpFrames[interpFrames.length - 1];
-    const finalArmature = solveChainedPinConstraints(
-      {
-        ...rawThumbArmature,
-        pinnedTargets: {
-          ...(rawThumbArmature.pinnedTargets ?? {}),
-          footR: { x: previousFeet.footR.x, y: previousFeet.footR.y },
-          footL: { x: previousFeet.footL.x, y: previousFeet.footL.y },
-          toeR: { x: previousFeet.toeR.x, y: previousFeet.toeR.y },
-          toeL: { x: previousFeet.toeL.x, y: previousFeet.toeL.y },
-          [active.jointId]: { x: nextTarget.x, y: nextTarget.y },
-        },
-      },
-      originOffset,
-      {
-        priorityJointId: active.jointId,
-        solver: rigSystems.solver,
-        constrainLimits: bypassLimits ? false : rigSystems.softLimits,
-      }
-    );
-    dragRef.current = {
-      ...active,
-      easedTarget: nextTarget,
-      offhandSimStep: nextOffhandSimStep,
-    };
-    armatureRef.current = finalArmature;
-    if (dragSessionRef.current) {
-      dragSessionRef.current.endArmature = finalArmature;
-    }
-
-    // Thumb lock owns its frame stream. Do not pass these poses through the
-    // generic projection window, which can replay or select stale frames.
-    enqueueUpdate({ armature: finalArmature });
-
-    if (planquetteReachActive) {
-      const isRight = active.jointId === 'thumbR' || active.jointId === 'thumbTipR';
-      const source = isRight ? 'thumbR' : 'thumbL';
-      const nextComp = computeArmature(finalArmature, originOffset);
-      const effector = nextComp[isRight ? 'thumbTipR' : 'thumbTipL'];
-      onPlanquetteDragMove?.({
-        source,
-        effectorJointId: isRight ? 'fingerTipR' : 'fingerTipL',
-        effectorWorld: { x: effector.x, y: effector.y },
-        pointerWorld: nextTarget,
-        pointerScreen: nextTarget,
-      });
-    }
-
-    // Keep the dedicated stream alive for the entire drag. The cursor can
-    // move again after the thumb reaches a settled target; stopping the RAF
-    // at that moment leaves the hand paused on its last pose.
-    if (dragRef.current?.type === 'thumb_lock') {
-      thumbLockEaseFrameRef.current = window.requestAnimationFrame(stepThumbLockEaseFrame);
-    }
-  }, [
-    THUMB_LOCK_OFFHAND_SIM_TOTAL,
-    onPlanquetteDragMove,
-    originOffset,
-    planquetteReachActive,
-    enqueueUpdate,
-    rigSystems.groundY,
-    rigSystems.pressurePlateY,
-  ]);
 
   const beginFaceplateLookDrag = useCallback(
     (e: React.PointerEvent<SVGElement>) => {
@@ -1503,10 +1366,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const beginPressurePlateDrag = useCallback(
     (e: React.PointerEvent<SVGPathElement>) => {
       e.stopPropagation();
-      const joints = computedJointsRef.current;
-      const pressureY =
-        rigSystems.pressurePlateY ??
-        Math.max(joints.footR.y, joints.toeR.y, joints.footL.y, joints.toeL.y);
+      const pressureY = rigSystems.pressurePlateY ?? rigSystems.groundY;
       const world = clientToRigWorld(e.clientX, e.clientY);
       safeSetPointerCapture(e.pointerId);
       setActiveDrag({
@@ -1515,7 +1375,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         offsetY: pressureY - world.y,
       });
     },
-    [clientToRigWorld, rigSystems.pressurePlateY, safeSetPointerCapture, setActiveDrag]
+    [clientToRigWorld, rigSystems.groundY, rigSystems.pressurePlateY, safeSetPointerCapture, setActiveDrag]
   );
 
   const handlePointerDownHipToggle = useCallback(
@@ -1645,36 +1505,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       ) {
         startThumbRotation(e, jointId === 'thumbR' || jointId === 'thumbTipR' ? 'thumbR' : 'thumbL');
         return;
-        const isRight = jointId === 'thumbTipR' || jointId === 'thumbR';
-        const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
-        const thumbRt = curArmature.joints[thumbId];
-        if (!thumbRt || thumbRt.mode === 'PIN' || thumbRt.physicsMode === 'rigid') return;
-        safeSetPointerCapture(e.pointerId);
-        setActiveDrag({
-          type: 'thumb_lock',
-          jointId: jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-          startArmature: curArmature,
-          offsetX: joint.x - world.x,
-          offsetY: joint.y - world.y,
-          goalTarget: { x: joint.x, y: joint.y },
-          easedTarget: { x: joint.x, y: joint.y },
-          offhandSimStep: 0,
-        });
-        if (planquetteReachActive) {
-          const source = isRight ? 'thumbR' : 'thumbL';
-          onPlanquetteDragChange?.({ isDragging: true, source });
-          onPlanquetteDragMove?.({
-            source,
-            effectorJointId: isRight ? 'fingerTipR' : 'fingerTipL',
-            effectorWorld: { x: computedJointsRef.current[isRight ? 'thumbTipR' : 'thumbTipL'].x, y: computedJointsRef.current[isRight ? 'thumbTipR' : 'thumbTipL'].y },
-            pointerWorld: world,
-            pointerScreen: screen,
-          });
-        }
-        return;
       }
 
-      // Finger or fingertip activates SensePointer (green laser ONLY once cursor leaves Vitruvian circle)
+      // Finger or fingertip: inside Vitruvian circle arms SensePointer laser;
+      // outside the circle (or direct finger blade grab) rotates the finger via FK.
       if (
         jointId === 'fingerTipR' ||
         jointId === 'fingerR' ||
@@ -1683,6 +1517,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       ) {
         const isRight = jointId === 'fingerTipR' || jointId === 'fingerR';
         const side: 'R' | 'L' = isRight ? 'R' : 'L';
+        const fingerId: 'fingerR' | 'fingerL' = isRight ? 'fingerR' : 'fingerL';
         const tipId: 'fingerTipR' | 'fingerTipL' = isRight ? 'fingerTipR' : 'fingerTipL';
         const handId: JointId = isRight ? 'handR' : 'handL';
         if (curArmature.joints[handId]?.physicsMode === 'rigid') return;
@@ -1692,9 +1527,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           world,
           null
         );
-        // Laser activation is a deliberate inside-to-outside gesture. An
-        // outside click must not arm the laser immediately.
-        if (gate.isPinned) return;
+        if (gate.isPinned || jointId === 'fingerR' || jointId === 'fingerL') {
+          onSelectJoint(fingerId);
+          startCumulativeFKRotate(e, fingerId);
+          return;
+        }
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'finger_laser',
@@ -1851,70 +1688,26 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       ) {
         startThumbRotation(e, jointId === 'thumbR' || jointId === 'thumbTipR' ? 'thumbR' : 'thumbL');
         return;
-        const isRight = jointId === 'thumbR' || jointId === 'thumbTipR';
-        const thumbId: JointId = isRight ? 'thumbR' : 'thumbL';
-        const thumbRt = curArmature.joints[thumbId];
-        if (!thumbRt || thumbRt.mode === 'PIN' || thumbRt.physicsMode === 'rigid') return;
-        const joint = computedJointsRef.current[jointId];
-        safeSetPointerCapture(e.pointerId);
-        setActiveDrag({
-          type: 'thumb_lock',
-          jointId: jointId as 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-          startArmature: curArmature,
-          offsetX: joint.x - world.x,
-          offsetY: joint.y - world.y,
-          goalTarget: { x: joint.x, y: joint.y },
-          easedTarget: { x: joint.x, y: joint.y },
-          offhandSimStep: 0,
-        });
-        if (planquetteReachActive) {
-          const source = isRight ? 'thumbR' : 'thumbL';
-          const thumbTip = computedJointsRef.current[isRight ? 'thumbTipR' : 'thumbTipL'];
-          onPlanquetteDragChange?.({ isDragging: true, source });
-          onPlanquetteDragMove?.({
-            source,
-            effectorJointId: isRight ? 'fingerTipR' : 'fingerTipL',
-            effectorWorld: { x: thumbTip.x, y: thumbTip.y },
-            pointerWorld: world,
-            pointerScreen: screen,
-          });
-        }
-        return;
       }
 
-      // Grabbing hand wrist activates whole-arm wrist IK
+      // Dragging the palm segment rotates the whole hand (wrist + finger + thumb together).
+      // Dragging the wrist green joint dot still runs whole-arm IK.
       if (jointId === 'handR' || jointId === 'handL') {
-        if (curArmature.joints[jointId]?.physicsMode === 'rigid') return;
-        const joint = computedJointsRef.current[jointId];
-        safeSetPointerCapture(e.pointerId);
-        setActiveDrag({
-          type: 'ik',
-          jointId,
-          startArmature: curArmature,
-          offsetX: joint.x - world.x,
-          offsetY: joint.y - world.y,
-        });
-        setActivePlusWorld({ x: joint.x, y: joint.y });
-        onPlanquetteDragChange?.({ isDragging: true, source: jointId });
-        onPlanquetteDragMove?.({
-          source: jointId,
-          effectorJointId: jointId,
-          effectorWorld: { x: joint.x, y: joint.y },
-          pointerWorld: world,
-          pointerScreen: screen,
-        });
+        startCumulativeFKRotate(e, jointId);
         return;
       }
 
-      // Grabbing finger or fingertip activates SensePointer (green laser ONLY once cursor leaves Vitruvian circle)
-      if (
-        jointId === 'fingerR' ||
-        jointId === 'fingerTipR' ||
-        jointId === 'fingerL' ||
-        jointId === 'fingerTipL'
-      ) {
-        const isRight = jointId === 'fingerR' || jointId === 'fingerTipR';
+      // Dragging the finger blade rotates the finger independently (couples thumb past 90°).
+      if (jointId === 'fingerR' || jointId === 'fingerL') {
+        startCumulativeFKRotate(e, jointId);
+        return;
+      }
+
+      // Grabbing fingertip activates SensePointer inside the Vitruvian circle, or finger FK outside.
+      if (jointId === 'fingerTipR' || jointId === 'fingerTipL') {
+        const isRight = jointId === 'fingerTipR';
         const side: 'R' | 'L' = isRight ? 'R' : 'L';
+        const fingerId: 'fingerR' | 'fingerL' = isRight ? 'fingerR' : 'fingerL';
         const tipId: 'fingerTipR' | 'fingerTipL' = isRight ? 'fingerTipR' : 'fingerTipL';
         const handId: JointId = isRight ? 'handR' : 'handL';
         if (curArmature.joints[handId]?.physicsMode === 'rigid') return;
@@ -1924,7 +1717,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           world,
           null
         );
-        if (gate.isPinned) return;
+        if (gate.isPinned) {
+          onSelectJoint(fingerId);
+          startCumulativeFKRotate(e, fingerId);
+          return;
+        }
         safeSetPointerCapture(e.pointerId);
         setActiveDrag({
           type: 'finger_laser',
@@ -2070,7 +1867,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         const solution = solvePressurePlateContact(
           activeDrag.startArmature,
           world.y + activeDrag.offsetY,
-          originOffset
+          originOffset,
+          {
+            startGroundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
+            solver: rigSystems.solver,
+          }
         );
         onUpdateRigSystems({ pressurePlateY: solution.pressurePlateY });
         armatureRef.current = solution.armature;
@@ -2134,110 +1935,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         return;
       }
 
-      if (activeDrag.type === 'thumb_lock') {
-        const targetX = world.x + activeDrag.offsetX;
-        const targetY = world.y + activeDrag.offsetY;
-        const nextGoal = { x: targetX, y: targetY };
-
-        // The easing RAF is the single writer for thumb-lock poses. Pointer
-        // events can arrive between frames; writing a second pose here makes
-        // the armature alternate between the live pointer solve and the RAF's
-        // solve from the original pose, which presents as flicker.
-        if (thumbLockEaseFrameRef.current !== null) {
-          dragRef.current = { ...activeDrag, goalTarget: nextGoal };
-          return;
-        }
-
-        const distFromEased = Math.hypot(
-          nextGoal.x - activeDrag.easedTarget.x,
-          nextGoal.y - activeDrag.easedTarget.y
-        );
-        const nextOffhandSimStep = Math.min(
-          THUMB_LOCK_OFFHAND_SIM_TOTAL,
-          activeDrag.offhandSimStep + 1
-        );
-        const offhandProgress = nextOffhandSimStep / THUMB_LOCK_OFFHAND_SIM_TOTAL;
-        // Midpoint step toward goalTarget guarantees at least 1 intermediate pose between Point A and Point B
-        const nextEased: Point2D =
-          distFromEased > 0.4
-            ? {
-                x: activeDrag.easedTarget.x + (nextGoal.x - activeDrag.easedTarget.x) * 0.5,
-                y: activeDrag.easedTarget.y + (nextGoal.y - activeDrag.easedTarget.y) * 0.5,
-              }
-            : nextGoal;
-        const activeGroundY = rigSystems.pressurePlateY ?? rigSystems.groundY;
-        const interpFrames = interpolateThumbLockSequence(
-          activeDrag.startArmature,
-          activeDrag.jointId,
-          activeDrag.easedTarget,
-          nextEased,
-          originOffset,
-          { bypassLimits, steps: 2, offhandProgress, groundY: activeGroundY }
-        );
-        const rawThumbArmature = interpFrames[interpFrames.length - 1];
-        const previousFeet = computeArmature(armatureRef.current, originOffset);
-        const originalPins = rawThumbArmature.pinnedTargets;
-        const groundedThumbArmature = solveChainedPinConstraints(
-          {
-            ...rawThumbArmature,
-            pinnedTargets: {
-              ...(rawThumbArmature.pinnedTargets ?? {}),
-              // Lock both endpoints of each visible foot segment. The pin
-              // solver targets joint origins, so the ankle/foot and toe
-              // origins together prevent the whole foot from sliding.
-              footR: { x: previousFeet.footR.x, y: previousFeet.footR.y },
-              footL: { x: previousFeet.footL.x, y: previousFeet.footL.y },
-              toeR: { x: previousFeet.toeR.x, y: previousFeet.toeR.y },
-              toeL: { x: previousFeet.toeL.x, y: previousFeet.toeL.y },
-              [activeDrag.jointId]: { x: nextEased.x, y: nextEased.y },
-            },
-          },
-          originOffset,
-          {
-            priorityJointId: activeDrag.jointId,
-            solver: rigSystems.solver,
-            constrainLimits: bypassLimits ? false : rigSystems.softLimits,
-          }
-        );
-        const nextArmature = {
-          ...groundedThumbArmature,
-          pinnedTargets: originalPins,
-        };
-        dragRef.current = {
-          ...activeDrag,
-          goalTarget: nextGoal,
-          easedTarget: nextEased,
-          offhandSimStep: nextOffhandSimStep,
-        };
-        armatureRef.current = nextArmature;
-        if (dragSessionRef.current) {
-          dragSessionRef.current.endArmature = nextArmature;
-        }
-        if (planquetteReachActive) {
-          const isRight = activeDrag.jointId === 'thumbR' || activeDrag.jointId === 'thumbTipR';
-          const source = isRight ? 'thumbR' : 'thumbL';
-          const nextComp = computeArmature(nextArmature, originOffset);
-          const effector = nextComp[isRight ? 'thumbTipR' : 'thumbTipL'];
-          onPlanquetteDragMove?.({
-            source,
-            effectorJointId: isRight ? 'fingerTipR' : 'fingerTipL',
-            effectorWorld: { x: effector.x, y: effector.y },
-            pointerWorld: world,
-            pointerScreen: clientToScreenLocal(clientX, clientY),
-          });
-        }
-        // Thumb lock is rendered by its dedicated RAF; never enqueue these
-        // intermediate poses in the generic projection window.
-        if (
-          (distFromEased > 0.4 || nextOffhandSimStep < THUMB_LOCK_OFFHAND_SIM_TOTAL) &&
-          thumbLockEaseFrameRef.current === null
-        ) {
-          thumbLockEaseFrameRef.current = window.requestAnimationFrame(stepThumbLockEaseFrame);
-        }
-        enqueueUpdate({ ...cursorPatch, armature: nextArmature });
-        return;
-      }
-
       if (activeDrag.type === 'faceplate_look') {
         if (faceplateReachActive) {
           const next = solveSpineCCDIK(activeDrag.startArmature, world.x + activeDrag.offsetX, world.y + activeDrag.offsetY, originOffset);
@@ -2268,7 +1965,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             pinnedTarget.y,
             originOffset,
             activeDrag.collarHold,
-            { bypassLimits, groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
+            {
+              bypassLimits,
+              groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
+              pullTarget: gate.secondaryCursor ?? world,
+            }
           );
           dragRef.current = {
             ...activeDrag,
@@ -2338,7 +2039,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             target.y,
             originOffset,
             activeDrag.collarHold,
-            { bypassLimits: true, groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
+            {
+              bypassLimits: true,
+              groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
+              pullTarget: world,
+            }
           );
           dragRef.current = {
             ...activeDrag,
@@ -2404,7 +2109,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           target.y,
           originOffset,
           activeDrag.collarHold,
-          { groundY: rigSystems.pressurePlateY ?? rigSystems.groundY }
+          {
+            groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
+            pullTarget: world,
+          }
         );
         dragRef.current = {
           ...activeDrag,
@@ -2792,6 +2500,12 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           !bypassLimits && isClosedTriangleSwivel && swivelLimits
             ? Math.max(swivelLimits[0], Math.min(swivelLimits[1], constrainedAngle))
             : constrainedAngle;
+        const isDigitRotation =
+          targetJointId === 'thumbR' ||
+          targetJointId === 'thumbL' ||
+          targetJointId === 'fingerR' ||
+          targetJointId === 'fingerL';
+
         let nextArmature: ArmatureState =
           targetJointId === 'pelvis'
             ? {
@@ -2800,6 +2514,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   ? nextLocalAngle
                   : clampPelvisRotationAboveHips(curArmature, nextLocalAngle),
               }
+            : isDigitRotation
+            ? applyDigitSeparationCoupling(curArmature, targetJointId, nextLocalAngle, {
+                bypassLimits: Boolean(curArmature.continuousSpin || bypassLimits),
+              })
             : {
                 ...curArmature,
                 joints: {
@@ -2811,17 +2529,21 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 },
               };
 
-        const isThumbRotation = targetJointId === 'thumbR' || targetJointId === 'thumbL';
-        if (isThumbRotation) nextArmature = followThumbRotation(curArmature, nextArmature, targetJointId);
+        if (isDigitRotation && dragRef.current?.type === 'fk_rotate') {
+          dragRef.current = {
+            ...dragRef.current,
+            rawAngle: nextArmature.joints[targetJointId].localAngle,
+          };
+        }
 
-        if (!isThumbRotation && (targetJointId === 'hipR' || targetJointId === 'hipL')) {
+        if (!isDigitRotation && (targetJointId === 'hipR' || targetJointId === 'hipL')) {
           nextArmature = solveGroundedLoinAdjustment(curArmature, nextArmature, originOffset, {
             groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
             bypassLimits,
           });
         }
 
-        if (!isThumbRotation && curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
+        if (!isDigitRotation && curArmature.pinnedTargets && Object.keys(curArmature.pinnedTargets).length > 0) {
           nextArmature = solveChainedPinConstraints(nextArmature, originOffset, {
             excludedIds: [targetJointId],
             solver: rigSystems.solver,
@@ -2891,7 +2613,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       }
     },
     [
-      THUMB_LOCK_OFFHAND_SIM_TOTAL,
       clientToRigWorld,
       clientToScreenLocal,
       enqueueUpdate,
@@ -2902,10 +2623,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       planquetteReachActive,
       faceplateReachActive,
       projectSimulatedPose,
+      rigSystems.groundY,
+      rigSystems.pressurePlateY,
       rigSystems.softLimits,
       rigSystems.solver,
       stepFaceplateEaseFrame,
-      stepThumbLockEaseFrame,
     ]
   );
 
@@ -2988,10 +2710,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         window.cancelAnimationFrame(faceplateEaseFrameRef.current);
         faceplateEaseFrameRef.current = null;
       }
-      if (thumbLockEaseFrameRef.current !== null) {
-        window.cancelAnimationFrame(thumbLockEaseFrameRef.current);
-        thumbLockEaseFrameRef.current = null;
-      }
       if (simPipelineRef.current.idleFlushTimer !== null) {
         window.clearTimeout(simPipelineRef.current.idleFlushTimer);
         simPipelineRef.current.idleFlushTimer = null;
@@ -3030,15 +2748,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           faceplateFireTarget = aimCursor;
         }
       }
-      if (activeDrag?.type === 'thumb_lock') {
-        // Do not replay a stale generic projection frame over the final
-        // thumb-lock pose during release.
-        simPipelineRef.current.windowFrames = [];
-        simPipelineRef.current.lastSimArmature = armatureRef.current;
-        simPipelineRef.current.lastProjectedArmature = armatureRef.current;
-      } else {
-        flushTrailingSimWindow();
-      }
+      flushTrailingSimWindow();
       flushUpdates();
       const releaseArmature = armatureRef.current;
       const releaseComputed = computeArmature(releaseArmature, originOffset);
@@ -3064,7 +2774,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           activeDrag.type === 'leg_fk' ||
           activeDrag.type === 'ik' ||
           activeDrag.type === 'finger_laser' ||
-          activeDrag.type === 'thumb_lock' ||
           activeDrag.type === 'faceplate_look' ||
           activeDrag.type === 'waist_balance' ||
           activeDrag.type === 'torso_balance' ||
@@ -3100,16 +2809,25 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             activeDrag.jointId === 'fingerTipL'))
       ) {
         onPlanquetteDragChange?.({ isDragging: false, source: null });
-      } else if (activeDrag?.type === 'thumb_lock' && planquetteReachActive) {
-        onPlanquetteDragChange?.({ isDragging: false, source: null });
       }
       if (activeDrag && activeDrag.type !== 'pan' && !isSwivelClickToggle) {
         onDragEnd?.({
           armature: releaseArmature,
           releaseSpeedPxPerSec,
           energy: releaseEnergy,
-          faceplateRelease: faceplateFireOrigin && faceplateFireTarget
-            ? { power: shotPower, gazePoint, direction: Math.sign(faceplateFireTarget.x - faceplateFireOrigin.x) } : undefined,
+          faceplateRelease:
+            faceplateFireOrigin && faceplateFireTarget
+              ? (() => {
+                  const dx = faceplateFireTarget.x - faceplateFireOrigin.x;
+                  const dy = faceplateFireTarget.y - faceplateFireOrigin.y;
+                  const len = Math.hypot(dx, dy);
+                  return {
+                    power: shotPower, gazePoint,
+                    direction: Math.sign(dx) || 1,
+                    aimVector: len > 1e-4 ? { x: dx / len, y: dy / len } : { x: 1, y: 0 },
+                  };
+                })()
+              : undefined,
           preservePose: !gazePoint && !cancelled && (e.metaKey || e.ctrlKey),
           cancelled,
           altKey: e.altKey,
@@ -3156,7 +2874,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     setDragState(null);
     pendingUpdateRef.current = {};
     pendingPointerMoveRef.current = null;
-    for (const ref of [flushFrameRef, pointerMoveFrameRef, faceplateEaseFrameRef, thumbLockEaseFrameRef, fireballFrameRef, spotlightPhaseFrameRef]) {
+    for (const ref of [flushFrameRef, pointerMoveFrameRef, faceplateEaseFrameRef, fireballFrameRef, spotlightPhaseFrameRef]) {
       if (ref.current !== null) cancelAnimationFrame(ref.current);
       ref.current = null;
     }
@@ -3225,6 +2943,22 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         (staticGroundY - activePressurePlateY) / 160 +
         (groundedBodyContact ? 0.12 : 0)
     )
+  );
+  const footRWeightPin = getGroundContactPin(
+    computedJoints.footR,
+    computedJoints.toeR,
+    activePressurePlateY,
+    'R'
+  );
+  const footLWeightPin = getGroundContactPin(
+    computedJoints.footL,
+    computedJoints.toeL,
+    activePressurePlateY,
+    'L'
+  );
+  const groundWeightAbsorption = Math.max(
+    footRWeightPin.weightAbsorption ?? 0,
+    footLWeightPin.weightAbsorption ?? 0
   );
   const pressurePlateSlopePx = (1 - pressureLevel) * 5;
   const pressurePlateControlY = activePressurePlateY + pressureLevel * 1.25;
@@ -3905,46 +3639,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                       strokeDasharray={idx === 4 ? undefined : '4 6'}
                       vectorEffect="non-scaling-stroke"
                     />
-                    <text
-                      x={originOffset.x - halfBand - 22}
-                      y={y + 6}
-                      textAnchor="end"
-                      fill={`rgba(${inkRgb}, 0.48)`}
-                      fontSize={16}
-                      fontFamily="Bitstream Vera Sans Mono, monospace"
-                    >
-                      {idx}H
-                    </text>
                   </g>
                 );
               })}
-            </g>
-          )}
-
-          {/* Archival Proportional Spec Caption */}
-          {isCover && (
-            <g pointerEvents="none">
-              <text
-                x={originOffset.x}
-                y={originOffset.y - canons.vitruvianCircleRadius - 24}
-                textAnchor="middle"
-                fill={`rgba(${inkRgb}, 0.62)`}
-                fontSize={20}
-                fontFamily="UMTypewriter, monospace"
-                letterSpacing="4"
-              >
-                BITRUVIUS · VITRUVIAN PROPORTIONAL RIG
-              </text>
-              <text
-                x={originOffset.x}
-                y={originOffset.y + canons.vitruvianCircleRadius + 30}
-                textAnchor="middle"
-                fill={`rgba(${inkRgb}, 0.56)`}
-                fontSize={17}
-                fontFamily="Bitstream Vera Sans Mono, monospace"
-              >
-                TORSO 1.25× HIPS · 1.00 PYX = 100 PX · R = 6.35 PYX
-              </text>
             </g>
           )}
 
@@ -3966,6 +3663,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             data-ground-line="true"
             data-pressure-plate="true"
             data-pressure-level={pressureLevel.toFixed(2)}
+            data-weight-absorption={groundWeightAbsorption.toFixed(2)}
+            data-weight-control-r={footRWeightPin.controlJoint}
+            data-weight-control-l={footLWeightPin.controlJoint}
             data-grounded-foot-count={groundedFootCount}
             data-grounded-body-contact={groundedBodyContact ? 'true' : 'false'}
             d={pressurePlatePath}

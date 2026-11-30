@@ -1,0 +1,263 @@
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+[Violation] Permissions policy violation: unload is not allowed in this document.
+chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css:1  Failed to load resource: net::ERR_FILE_NOT_FOUND
+chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css:1  Failed to load resource: net::ERR_FILE_NOT_FOUND
+js?id=AW-704493486&cx=c&gtm=4e6bh1:261 Loading the script 'https://googleads.g.doubleclick.net/pagead/viewthroughconversion/704493486/?random=1795972091141&cv=11&fst=1795972091141&bg=ffffff&guid=ON&async=1&en=gtag.config&gtm=45be6bh1v9210034359za20ozb9241536683zd9168426611xecxf1&gcd=13r3r3l3r5l1&dma=0&tag_exp=115938465~115938469~120213116~120385422~120469145~120469153~121246026~121246034~123322201&u_w=1440&u_h=900&url=https%3A%2F%2Faistudio.google.com%2Fapps&rcb=4&frm=0&tiba=Build%20%7C%20Google%20AI%20Studio&hn=www.googleadservices.com&npa=0&pscdl=noapi&auid=1326333144.1794945103&uaa=arm&uab=64&uafvl=Chromium%3B158.0.8127.37%7CNot.A%252FBrand%3B24.0.0.0%7CGoogle%2520Chrome%3B158.0.8127.37&uamb=0&uam=&uap=macOS&uapv=15.6.1&uaw=0&data=event%3Dgtag.config&ept=9&rfmt=3&fmt=4' violates the following Content Security Policy directive: "script-src 'unsafe-inline' 'unsafe-eval' blob: data: 'self' https://apis.google.com https://ssl.gstatic.com https://www.google.com https://www.googletagmanager.com https://www.gstatic.com https://www.google-analytics.com https://www.google.com/tools/feedback/ https://www.gstatic.com/feedback/js/ https://www.gstatic.com/inproduct_help/ https://www.gstatic.com/support/content/ https://www.gstatic.com/uservoice/feedback/client/web/live/ https://www.gstatic.com/uservoice/surveys/resources/prod/js/survey/ https://support.google.com/inapp/ https://accounts.google.com/gsi/client https://billing-ads-qa-devel.corp.google.com/payments/v4/js/integrator.js https://payments.google.com/payments/v4/js/integrator.js https://payments.sandbox.google.com/payments/v4/js/integrator.js". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.
+$c @ js?id=AW-704493486&cx=c&gtm=4e6bh1:261
+js?id=AW-704493486&cx=c&gtm=4e6bh1:261 Loading the script 'https://googleads.g.doubleclick.net/pagead/viewthroughconversion/704493486/?random=1795972091184&cv=11&fst=1795972091184&bg=ffffff&guid=ON&async=1&en=gtag.config&gtm=45be6bh1v9210034359za20ozb9241536683zd9168426611xecxf1&gcd=13r3r3l3r5l1&dma=0&tag_exp=115938465~115938469~120213116~120385422~120469145~120469153~121246026~121246034~123322201&u_w=1440&u_h=900&url=https%3A%2F%2Faistudio.google.com%2Fapps&rcb=4&frm=0&tiba=Build%20%7C%20Google%20AI%20Studio&hn=www.googleadservices.com&npa=0&pscdl=noapi&auid=1326333144.1794945103&uaa=arm&uab=64&uafvl=Chromium%3B158.0.8127.37%7CNot.A%252FBrand%3B24.0.0.0%7CGoogle%2520Chrome%3B158.0.8127.37&uamb=0&uam=&uap=macOS&uapv=15.6.1&uaw=0&data=event%3Dgtag.config&ept=9&rfmt=3&fmt=4' violates the following Content Security Policy directive: "script-src 'unsafe-inline' 'unsafe-eval' blob: data: 'self' https://apis.google.com https://ssl.gstatic.com https://www.google.com https://www.googletagmanager.com https://www.gstatic.com https://www.google-analytics.com https://www.google.com/tools/feedback/ https://www.gstatic.com/feedback/js/ https://www.gstatic.com/inproduct_help/ https://www.gstatic.com/support/content/ https://www.gstatic.com/uservoice/feedback/client/web/live/ https://www.gstatic.com/uservoice/surveys/resources/prod/js/survey/ https://support.google.com/inapp/ https://accounts.google.com/gsi/client https://billing-ads-qa-devel.corp.google.com/payments/v4/js/integrator.js https://payments.google.com/payments/v4/js/integrator.js https://payments.sandbox.google.com/payments/v4/js/integrator.js". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.
+$c @ js?id=AW-704493486&cx=c&gtm=4e6bh1:261
+Grammarly.js:2 grm ERROR [RenderWithStyles] ░░ Couldn't load style link [href: chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css] t
+write @ Grammarly.js:2
+Grammarly.js:2 grm ERROR [RenderWithStyles] ░░ Couldn't load style link [href: chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css] t
+write @ Grammarly.js:2
+/_/upload/8759643a-13ad-4a65-9e12-c75eb3728e2a/file/87a0c54fc7364ff06b8265b5162f003181777a9ba263f010aeecf4851e000593:1  Failed to load resource: the server responded with a status of 404 ()
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+[Violation] Permissions policy violation: The Clipboard API has been blocked because of a permissions policy applied to the current document. See <URL> for more details.
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/api/taffy/findings:1  Failed to load resource: the server responded with a status of 403 ()
+chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css:1  Failed to load resource: net::ERR_FILE_NOT_FOUND
+Grammarly.js:2 grm ERROR [RenderWithStyles] ░░ Couldn't load style link [href: chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css] t
+write @ Grammarly.js:2
+chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css:1  Failed to load resource: net::ERR_FILE_NOT_FOUND
+Grammarly.js:2 grm ERROR [RenderWithStyles] ░░ Couldn't load style link [href: chrome-extension://kbfnbcaeplbcioakkpcpgfkobkghlhen/src/css/cheetah.styles.css] t
+write @ Grammarly.js:2
+alkalimakersuite-pa.clients6.google.com/$rpc/google.alkali.boq.makersuite.oauth.proto.OAuthService/GetOAuthBrand:1  Failed to load resource: the server responded with a status of 404 ()
+m=o5OUtc:1938 Failed to get brand type RpcError: Requested entity was not found.
+    at _.sz.<anonymous> (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1267:25)
+    at Yjb (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1253:222)
+    at _.aa.dispatchEvent (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1251:384)
+    at gkb (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1257:291)
+    at ikb (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1259:313)
+    at _.sz.va (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1258:434)
+    at _.sz.c [as va] (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1713:255)
+    at _.sz.gb (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1258:398)
+    at XMLHttpRequest.<anonymous> (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1254:459)
+    at XMLHttpRequest.<anonymous> (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:927:340)
+AsyncStack
+    at tkb (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1265:230)
+    at _.hlb (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1304:592)
+    at https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1305:226
+    at new Promise (<anonymous>)
+    at https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1305:114
+    at https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:1204:137
+    at next (<anonymous>)
+    at https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:926:381
+    at new Promise (<anonymous>)
+    at tPa (https://www.gstatic.com/_/mss/boq-makersuite/_/js/k=boq-makersuite.MakerSuite.en.6A6hRNpzTzs.2018.O/am=Qcg1AAIHhw/d=1/excm=_b/ed=1/dg=0/br=1/wt=2/ujg=1/rs=AMOXD28rLJaOM3pdOBP3FuSmcidHWK7_VA/dti=1/m=_b:926:274)
+(anonymous) @ m=o5OUtc:1938
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/src/utils/kinematics.ts:1  Failed to load resource: the server responded with a status of 500 ()
+ais-dev-mhpds7k3zylwpc4qhpnvlk-19311660670.us-west2.run.app/src/utils/kinematics.ts:1  Failed to load resource: the server responded with a status of 500 ()

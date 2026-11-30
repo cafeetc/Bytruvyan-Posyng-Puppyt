@@ -17,15 +17,19 @@ import {
   COLLAR_INWARD_NORMAL_LIMIT_DEG,
   COLLAR_SWIVEL_MAX_INWARD_DEG,
   FaceplateLookCollarHold,
+  GROUND_CONTACT_TOLERANCE_PX,
   HIP_BRIDGE_LINK_STAGE_PX,
   WaistBalanceOptions,
   applyCollarSwivelDragInput,
+  applyDigitSeparationCoupling,
   applyJointAngleConstraint,
   clampPelvisRotationAboveHips,
   clearAllPins,
   computeArmature,
   computeBodyBalanceCenters,
+  computeWeightAbsorption,
   createPosePreset,
+  getGroundContactPin,
   getPhysicsMultiplier,
   hasArmaturePoseDelta,
   mirrorPose,
@@ -46,7 +50,6 @@ import {
   solveHipToggleFromTarget,
   solveJointIK,
   solvePressurePlateContact,
-  solveThumbLockIK,
   solveToggleHinge2Link,
   solveTorsoBalance,
   solveWaistBalanceHula,
@@ -56,12 +59,12 @@ import {
 } from '../utils/kinematics';
 import { PAPER_HEIGHT, PAPER_WIDTH, computeProportionalCanons } from '../utils/proportions';
 
+export { GROUND_CONTACT_TOLERANCE_PX, computeWeightAbsorption, getGroundContactPin };
+
 export const DEFAULT_CANVAS_ORIGIN: Point2D = {
   x: PAPER_WIDTH / 2,
   y: PAPER_HEIGHT / 2,
 };
-
-export const GROUND_CONTACT_TOLERANCE_PX = 12;
 
 export interface GroundContactSummary {
   groundY: number;
@@ -71,6 +74,7 @@ export interface GroundContactSummary {
   groundedFootCount: number;
   groundedBodyContact: boolean;
   pressureLevel: number;
+  weightAbsorption: number;
 }
 
 export interface JointConstraintStatus {
@@ -86,7 +90,6 @@ export interface JointConstraintStatus {
   collarResistanceRatio?: number;
   neckCollarPressureRatio?: number;
   shoulderSwivelPressureRatio?: number;
-  thumbLockStrainRatio?: number;
 }
 
 export interface CollarStatus {
@@ -153,15 +156,10 @@ export interface RigController {
       constrainLimits?: boolean;
     }
   ): PoseState;
-  solveThumbLock(
-    jointId: 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-    target: Point2D,
-    options?: { bypassLimits?: boolean }
-  ): PoseState;
   solveFaceplateLook(
     target: Point2D,
     collarHold?: FaceplateLookCollarHold,
-    options?: { bypassLimits?: boolean }
+    options?: { bypassLimits?: boolean; pullTarget?: Point2D }
   ): PoseState;
   solveWaistBalance(
     targetPelvis: Point2D,
@@ -228,38 +226,6 @@ export function createDefaultConstraints(
     groundY: Math.max(rest.footR.y, rest.footL.y, rest.toeR.endY, rest.toeL.endY),
     solver: 'analytical',
     showDorsalSpines: false,
-  };
-}
-
-export function getGroundContactPin(
-  ankle: ComputedJoint,
-  toe: ComputedJoint,
-  groundY: number,
-  side: 'R' | 'L'
-): GroundContactPin {
-  const ankleDistance = Math.abs(groundY - ankle.y);
-  const toeDistance = Math.abs(groundY - toe.y);
-  const ankleIsCloser = ankleDistance <= toeDistance;
-  const contactDistance = Math.min(ankleDistance, toeDistance);
-  const supportWeight = Math.max(
-    0,
-    Math.min(1, 1 - contactDistance / GROUND_CONTACT_TOLERANCE_PX)
-  );
-  const useAnkle = ankleIsCloser || supportWeight <= 0;
-  const contact = useAnkle ? ankle : toe;
-
-  return {
-    x: contact.x,
-    y: contact.y,
-    jointId: useAnkle
-      ? side === 'R'
-        ? 'footR'
-        : 'footL'
-      : side === 'R'
-      ? 'toeR'
-      : 'toeL',
-    supportWeight,
-    worldAngle: useAnkle ? ankle.worldAngle : undefined,
   };
 }
 
@@ -518,14 +484,19 @@ export class PoseEngine implements RigController {
       nextAngle = Math.max(spec.limits[0], Math.min(spec.limits[1], nextAngle));
     }
 
-    let updated: ArmatureState = {
-      ...base,
-      joints: {
-        ...base.joints,
-        [targetId]: { ...runtime, localAngle: nextAngle },
-      },
-    };
-    if (targetId === 'thumbR' || targetId === 'thumbL') updated = followThumbRotation(base, updated, targetId);
+    let updated: ArmatureState =
+      targetId === 'thumbR' ||
+      targetId === 'thumbL' ||
+      targetId === 'fingerR' ||
+      targetId === 'fingerL'
+        ? applyDigitSeparationCoupling(base, targetId, nextAngle, { bypassLimits })
+        : {
+            ...base,
+            joints: {
+              ...base.joints,
+              [targetId]: { ...runtime, localAngle: nextAngle },
+            },
+          };
     if (targetId === 'hipR' || targetId === 'hipL') {
       updated = solveGroundedLoinAdjustment(base, updated, this.canvasOrigin, {
         groundY: this.constraints.pressurePlateY ?? this.constraints.groundY,
@@ -622,29 +593,10 @@ export class PoseEngine implements RigController {
     return this.commitPose(this.applyChainedPinsIfNeeded(nextArmature, [jointId]));
   }
 
-  solveThumbLock(
-    jointId: 'thumbR' | 'thumbTipR' | 'thumbL' | 'thumbTipL',
-    target: Point2D,
-    options?: { bypassLimits?: boolean; groundY?: number }
-  ): PoseState {
-    const nextArmature = solveThumbLockIK(
-      this.pose.armature,
-      jointId,
-      target.x,
-      target.y,
-      this.canvasOrigin,
-      {
-        bypassLimits: options?.bypassLimits,
-        groundY: options?.groundY ?? this.constraints.pressurePlateY,
-      }
-    );
-    return this.commitPose(this.applyChainedPinsIfNeeded(nextArmature, [jointId]));
-  }
-
   solveFaceplateLook(
     target: Point2D,
     collarHold?: FaceplateLookCollarHold,
-    options?: { bypassLimits?: boolean }
+    options?: { bypassLimits?: boolean; pullTarget?: Point2D }
   ): PoseState {
     const nextArmature = solveFaceplateLookIK(
       this.pose.armature,
@@ -778,7 +730,11 @@ export class PoseEngine implements RigController {
     const solution = solvePressurePlateContact(
       this.pose.armature,
       targetY,
-      this.canvasOrigin
+      this.canvasOrigin,
+      {
+        startGroundY: this.constraints.pressurePlateY ?? this.constraints.groundY,
+        solver: this.constraints.solver,
+      }
     );
     this.constraints = {
       ...this.constraints,
@@ -894,14 +850,22 @@ export class PoseEngine implements RigController {
       )
     );
 
+    const footRPin = getGroundContactPin(joints.footR, joints.toeR, activePressurePlateY, 'R');
+    const footLPin = getGroundContactPin(joints.footL, joints.toeL, activePressurePlateY, 'L');
+    const weightAbsorption = Math.max(
+      footRPin.weightAbsorption ?? 0,
+      footLPin.weightAbsorption ?? 0
+    );
+
     return {
       groundY: staticGroundY,
       pressurePlateY: activePressurePlateY,
-      footR: getGroundContactPin(joints.footR, joints.toeR, activePressurePlateY, 'R'),
-      footL: getGroundContactPin(joints.footL, joints.toeL, activePressurePlateY, 'L'),
+      footR: footRPin,
+      footL: footLPin,
       groundedFootCount,
       groundedBodyContact,
       pressureLevel,
+      weightAbsorption,
     };
   }
 
@@ -927,7 +891,6 @@ export class PoseEngine implements RigController {
       collarResistanceRatio: computed.collarResistanceRatio,
       neckCollarPressureRatio: computed.neckCollarPressureRatio,
       shoulderSwivelPressureRatio: computed.shoulderSwivelPressureRatio,
-      thumbLockStrainRatio: computed.thumbLockStrainRatio,
     };
   }
 

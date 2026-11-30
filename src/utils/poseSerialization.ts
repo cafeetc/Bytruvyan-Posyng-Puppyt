@@ -10,14 +10,14 @@ export interface BitruviusPoseSave {
   armature: ArmatureState;
 }
 
-export function serializePose(armature: ArmatureState): string {
+export function serializePose(armature: ArmatureState, pretty = true): string {
   const save: BitruviusPoseSave = {
     format: POSE_SAVE_FORMAT,
     version: POSE_SAVE_VERSION,
     createdAt: new Date().toISOString(),
     armature: structuredClone(armature),
   };
-  return JSON.stringify(save, null, 2);
+  return pretty ? JSON.stringify(save, null, 2) : JSON.stringify(save);
 }
 
 export function deserializePose(input: string): ArmatureState {
