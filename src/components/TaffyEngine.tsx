@@ -192,10 +192,14 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     setTimeout(() => URL.revokeObjectURL(url), 500);
   }
   function selectMode(active: boolean) {
-    const url = new URL(location.href);
-    if (active) url.searchParams.set('taffy', '1');
-    else url.searchParams.delete('taffy');
-    history.replaceState(null, '', url);
+    try {
+      const url = new URL(location.href);
+      if (active) url.searchParams.set('taffy', '1');
+      else url.searchParams.delete('taffy');
+      history.replaceState(null, '', url);
+    } catch {
+      // Ignore history restrictions on file:// or sandboxed origins
+    }
     setRunning(active);
   }
   return (
