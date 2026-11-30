@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPoseEngine, DEFAULT_CANVAS_ORIGIN as origin } from '../engine/PoseEngine';
-import { computeArmature, solveCompensatedLegIK, solveFaceplateLookIK, solveFingerLaserPointIK } from './kinematics';
+import { captureLimbBends, getGroundContactPin, solveJointIK, computeArmature, solveCompensatedLegIK, solveFaceplateLookIK, solveFingerLaserPointIK } from './kinematics';
 
 test('faceplate sweeps retain grounded ankles and toe orientation through full charge', () => {
   const engine = createPoseEngine();
@@ -56,6 +56,45 @@ test('dragging either ankle or toe keeps an anchored root and the opposite foot 
       const joint = computeArmature(next, origin)[support];
       assert.equal(joint.x, rest[support].x);
       assert.equal(joint.y, rest[support].y);
+    }
+  }
+});
+
+test('pickup bend survives extension and return on both sides in both limb solvers', () => {
+  const { pose } = createPoseEngine().getSnapshot();
+  for (const side of ['L','R'] as const) for (const end of ['hand','foot'] as const) {
+    const root = end === 'hand' ? `humerus${side}` as const : `femur${side}` as const;
+    const mid = end === 'hand' ? `forearm${side}` as const : `shin${side}` as const;
+    const id = `${end}${side}` as const;
+    for (const angle of [-55,55]) for (const solver of ['analytical','fabrik'] as const) {
+      const start = structuredClone(pose.armature);
+      start.joints[mid].localAngle = angle;
+      const joints = computeArmature(start, origin);
+      const bends = captureLimbBends(joints);
+      assert.ok(bends[root]);
+      const dx = joints[id].x-joints[root].x, dy = joints[id].y-joints[root].y;
+      let current = start;
+      for (const reach of [1.3, 1.05, 0.95, 0.8]) {
+        current = solveJointIK(current, id, joints[root].x+dx*reach, joints[root].y+dy*reach,
+          origin, { solver, bends, softDamp: false });
+      }
+      assert.equal(captureLimbBends(computeArmature(current, origin))[root], bends[root], solver + id);
+    }
+  }
+});
+
+test('free pelvis yields to a captured stance on either side with anatomical limits', () => {
+  const { pose, computedJoints: rest, constraints } = createPoseEngine().getSnapshot();
+  for (const side of ['L', 'R'] as const) {
+    const id = `foot${side}` as const, other = side === 'L' ? 'R' : 'L';
+    const pin = getGroundContactPin(rest[`foot${other}`], rest[`toe${other}`], constraints.groundY, other);
+    for (const distance of [15, 140, 450]) {
+      const next = solveCompensatedLegIK({ ...pose.armature, isAnchorPinned: false }, id,
+        rest[id].x + distance, rest[id].y - distance, origin,
+        { groundY: constraints.groundY, stance: pin, constrainLimits: true });
+      const joints = computeArmature(next, origin);
+      for (const contact of [`foot${other}`, `toe${other}`] as const)
+        assert.ok(Math.hypot(joints[contact].x-rest[contact].x, joints[contact].y-rest[contact].y) <= 0.25);
     }
   }
 });

@@ -1,3 +1,4 @@
+import { followThumbRotation } from '../utils/kinematics';
 import { JOINT_SPEC_MAP, JOINT_SPECS } from '../data/digitalRig';
 import {
   ArmatureState,
@@ -524,6 +525,7 @@ export class PoseEngine implements RigController {
         [targetId]: { ...runtime, localAngle: nextAngle },
       },
     };
+    if (targetId === 'thumbR' || targetId === 'thumbL') updated = followThumbRotation(base, updated, targetId);
     if (targetId === 'hipR' || targetId === 'hipL') {
       updated = solveGroundedLoinAdjustment(base, updated, this.canvasOrigin, {
         groundY: this.constraints.pressurePlateY ?? this.constraints.groundY,

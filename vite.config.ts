@@ -26,7 +26,7 @@ export default defineConfig(() => {
               let body = '';
               for await (const chunk of req) {
                 body += chunk;
-                if (Buffer.byteLength(body) > 131072) { res.writeHead(413).end(); return; }
+                if (Buffer.byteLength(body) > 524288) { res.writeHead(413).end(); return; }
               }
               const record = JSON.parse(body);
               if (!record.actual?.joints || !record.start?.joints || typeof record.reason !== 'string') {

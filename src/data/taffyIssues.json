@@ -1,0 +1,10 @@
+{
+  "Non-finite pose": ["POSE_NONFINITE", "kinematics.ts", "Find the first non-finite joint or root component across previous and actual."],
+  "Friction: stalled response": ["IK_STALL", "kinematics.ts", "Compare cursor travel with joint motion and check reach, pin and limit constraints."],
+  "Tension: abrupt joint response": ["IK_JUMP", "kinematics.ts", "Find the largest shortest-angle delta and inspect branch changes."],
+  "Tension: elevated solver pressure": ["CONTACT_PRESSURE", "DigitalMannequin.tsx", "Compare initial and final pressure; inspect the contact and visible silhouette."],
+  "Drag lost before release": ["INPUT_LOST", "BookStageCanvas.tsx", "Inspect hit testing and pointer ownership during the held gesture."],
+  "Drag remained active after release": ["INPUT_RELEASE", "BookStageCanvas.tsx", "Check capture cleanup and distinguish an active drag from a release animation."],
+  "Thumb rotated another joint": ["THUMB_COUPLING", "BookStageCanvas.tsx", "Compare the changed joints with the selected thumb."],
+  "Drag produced no pose change": ["INPUT_NO_RESPONSE", "BookStageCanvas.tsx", "Inspect which handler received the press and whether this target was constrained."]
+}

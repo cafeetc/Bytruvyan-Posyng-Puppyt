@@ -1,4 +1,7 @@
+import { captureLimbBends, computeArmature } from '../utils/kinematics';
 import { useEffect, useState } from 'react';
+import issues from '../data/taffyIssues.json';
+import { captureTaffyStage } from '../utils/taffyScreenshot';
 import type { ArmatureState } from '../types/rig';
 
 const attributes = ['data-joint-dot', 'data-joint-id', 'data-arm-swivel-dot', 'data-hip-toggle-dot',
@@ -23,7 +26,7 @@ const key = 'taffy-bugs-v1';
 type Finding = { target: string; reason: string; cycle: number; frame: number; cursor: number[]; start: ArmatureState; actual: ArmatureState };
 
 export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
-  const [running, setRunning] = useState(() => new URLSearchParams(location.search).get('taffy') === '1');
+  const [running, setRunning] = useState(false);
   const [archiveError, setArchiveError] = useState(false);
   const [status, setStatus] = useState('');
   const [bugs, setBugs] = useState<Finding[]>(() => {
@@ -68,18 +71,25 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
       bubbles: true, cancelable: true, pointerId: 12345, pointerType: 'mouse', isPrimary: true,
       clientX: cx, clientY: cy, button: 0, buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
     }));
-    const issue = (reason: string, measurements?: Record<string, number>) => {
+    const issue = async (reason: keyof typeof issues, measurements?: Record<string, number | string>) => {
       if (reported.has(reason)) return;
       reported.add(reason);
-      const entry = { version: 1, time: new Date().toISOString(), runId, startCursor: [x, y], targetCursor: [x + dx, y + dy], previous, target: id, measurements, reason, cycle, frame, cursor: [cx, cy], start, actual: structuredClone(readPose()) };
+      const [code, inspect, guidance] = issues[reason];
+      const actual = structuredClone(readPose());
+      const before = computeArmature(start), after = computeArmature(actual);
+      const toeDrift = (side: 'L' | 'R') => {
+        const key = `toe${side}` as const;
+        return Math.hypot(after[key].x - before[key].x, after[key].y - before[key].y);
+      };
+      const entry = { version: 3, toeDriftWorldPx: { L: toeDrift('L'), R: toeDrift('R') }, pickupBends: captureLimbBends(before), currentBends: captureLimbBends(after), dragType: canvas.dataset.dragType, dragTarget: canvas.dataset.dragTarget, pointerId: canvas.dataset.dragPointer, code, inspect, guidance, screenshot: null as string | null, time: new Date().toISOString(), runId, startCursor: [x, y], targetCursor: [x + dx, y + dy], previous, target: id, measurements, reason, cycle, frame, cursor: [cx, cy], start, actual };
+      try { entry.screenshot = await captureTaffyStage(canvas); } catch { /* Preserve solver evidence on capture failure. */ }
       if (import.meta.env.DEV) {
         void fetch('/api/taffy/findings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(entry), keepalive: true }).then(response => {
+          body: JSON.stringify(entry) }).then(response => {
           if (!response.ok) setArchiveError(true);
         }).catch(() => setArchiveError(true));
       }
       setBugs(old => {
-        if (old.some(b => b.target === entry.target && b.reason === reason)) return old;
         const next = [...old.slice(-47), entry];
         try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* available for download in memory */ }
         return next;
@@ -139,28 +149,31 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
         const poseGesture = !['data-world-canvas', 'data-pressure-plate'].includes(kind);
         if (poseGesture && frame > 4) {
           const cursorStep = Math.hypot(cx - lastX, cy - lastY);
-          const angleStep = Math.max(...Object.entries(pose.joints).map(([name, state]) =>
-            Math.abs(((state.localAngle - previous.joints[name as keyof typeof pose.joints].localAngle + 540) % 360) - 180)));
+          let angleStep = 0, largestJoint = '';
+          for (const [name, state] of Object.entries(pose.joints)) {
+            const delta = Math.abs(((state.localAngle - previous.joints[name as keyof typeof pose.joints].localAngle + 540) % 360) - 180);
+            if (delta > angleStep) { angleStep = delta; largestJoint = name; }
+          }
           if (cursorStep > 0.5 && JSON.stringify(previous) === JSON.stringify(pose)) {
             stalled++;
             stallDistance += cursorStep;
             if (stalled >= 5 && stallDistance >= 12) issue('Friction: stalled response', { stalledFrames: stalled, cursorPixels: stallDistance });
           } else { stalled = stallDistance = 0; }
-          if (angleStep > 45 && cursorStep < 12) issue('Tension: abrupt joint response', { angleDegrees: angleStep, cursorPixels: cursorStep });
+          if (angleStep > 45 && cursorStep < 12) issue('Tension: abrupt joint response', { largestJoint, angleDegrees: angleStep, cursorPixels: cursorStep });
           const currentPressure = pressure();
           if (currentPressure >= 0.75 && currentPressure - priorPressure > 0.15) issue('Tension: elevated solver pressure', { currentPressure, initialPressure: priorPressure });
         }
         previous = pose;
-        if (poseGesture && frame >= 4 && !document.querySelector('[data-is-posing="true"]')) issue('Drag lost before release');
+        if (poseGesture && frame >= 4 && canvas.dataset.dragPointer !== '12345') issue('Drag lost before release');
         const targetThumb = joint.replace('Tip', '');
-        if (kind === 'data-joint-dot' && joint.startsWith('thumb') && Object.entries(pose.joints).some(([joint, state]) => joint !== targetThumb && state.localAngle !== start.joints[joint as keyof typeof start.joints].localAngle)) issue('Thumb rotated another joint');
+        if (kind === 'data-joint-dot' && joint.startsWith('thumb') && Object.entries(pose.joints).some(([joint, state]) => joint !== targetThumb && joint !== (targetThumb.endsWith('R') ? 'fingerR' : 'fingerL') && state.localAngle !== start.joints[joint as keyof typeof start.joints].localAngle)) issue('Thumb rotated another joint');
       } else if (frame === 31) {
         if (!moved && kind !== 'data-world-canvas' && kind !== 'data-pressure-plate') issue('Drag produced no pose change');
         send('pointerup', canvas);
         held = false;
         delay = 1500;
       } else {
-        if (document.querySelector('[data-is-posing="true"]')) issue('Drag remained active after release');
+        if (canvas.dataset.dragPointer === '12345') issue('Drag remained active after release');
         cycle++;
         frame = -1;
       }
@@ -191,17 +204,7 @@ export function TaffyEngine({ readPose }: { readPose: () => ArmatureState }) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 500);
   }
-  function selectMode(active: boolean) {
-    const url = new URL(location.href);
-    if (active) url.searchParams.set('taffy', '1');
-    else url.searchParams.delete('taffy');
-    history.replaceState(null, '', url);
-    setRunning(active);
-  }
-  return <nav aria-label="Studio mode" className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
-    {bugs.length > 0 && <button onClick={download} title="Download recent findings">{bugs.length} findings ↓</button>}
-    {archiveError && <span role="alert">File write failed · download findings</span>}
-    <button aria-pressed={!running} className="studio-control px-2 py-1" onClick={() => selectMode(false)}>Pose</button>
-    <button aria-pressed={running} className="studio-control px-2 py-1" title={running ? status : 'Run automated pose checks locally'} onClick={() => selectMode(true)}>TAFFY</button>
-  </nav>;
+  return <button type="button" aria-pressed={running} className="studio-control shrink-0 px-2 py-1 aria-pressed:text-[#6EE7B7]"
+    title={`${running ? status : 'Start automated checks'} · ${bugs.length} recent findings · Shift-click to download${archiveError ? ' · Local file write failed' : ''}`}
+    onClick={event => event.shiftKey ? download() : setRunning(!running)}>TAFFY</button>;
 }

@@ -1381,13 +1381,31 @@ export function computeBodyBalanceCenters(
   };
 }
 
+export function captureLimbBends(joints: Record<JointId, ComputedJoint>) {
+  const hints: Partial<Record<JointId, number>> = {};
+  for (const side of ['L', 'R'] as const) {
+    for (const [root, mid, end] of [
+      [`humerus${side}`, `forearm${side}`, `hand${side}`],
+      [`femur${side}`, `shin${side}`, `foot${side}`],
+    ] as const) {
+      const a = joints[root], b = joints[mid], c = joints[end];
+      const area = (c.x-a.x)*(b.y-a.y) - (c.y-a.y)*(b.x-a.x);
+      const lengths = Math.hypot(b.x-a.x,b.y-a.y) * Math.hypot(c.x-b.x,c.y-b.y);
+      if (Math.abs(area) > lengths * 0.025) hints[root] = Math.sign(area);
+    }
+  }
+  return hints;
+}
+
+type LimbPickup = { bends?: ReturnType<typeof captureLimbBends>; stance?: GroundContactPin };
+
 export function solveTwoBoneIK(
   state: ArmatureState,
   endId: JointId,
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: { softDamp?: boolean; constrainLimits?: boolean }
+  options?: LimbPickup & { softDamp?: boolean; constrainLimits?: boolean }
 ): ArmatureState {
   const endSpec = JOINT_SPEC_MAP[endId];
   if (!endSpec.ikChain || typeof endSpec.ikChain === 'string') return state;
@@ -1437,7 +1455,7 @@ export function solveTwoBoneIK(
         ? (curState.armSwivelL ?? 0)
         : 0;
     const armFlipSign = Math.cos(armFlipDeg * DEG_TO_RAD) >= 0 ? 1 : -1;
-    const bendDir = ((endSpec.bendDirection ?? 1) * armFlipSign) as 1 | -1;
+    const bendDir = options?.bends?.[rootId] ?? ((endSpec.bendDirection ?? 1) * armFlipSign) as 1 | -1;
     const desiredWorld1 = ((baseAngle + bendDir * alpha) * 180) / Math.PI;
     const desiredWorld2 =
       ((baseAngle + bendDir * alpha - bendDir * (Math.PI - beta)) * 180) / Math.PI;
@@ -1656,6 +1674,18 @@ function stabilizeLookCollars(
   return current;
 }
 
+export function pullFaceplateToward(state: ArmatureState, point: Point2D, origin: Point2D): ArmatureState {
+  const centered = setFaceplateOffset(state, 0, 0);
+  const joints = computeArmature(centered, origin);
+  const [a, b, c, d] = joints.head.boneMatrix;
+  const det = a * d - b * c;
+  if (Math.abs(det) < 1e-8) return centered;
+  const dx = point.x - joints.lip.x, dy = point.y - joints.lip.y;
+  const x = (d * dx - c * dy) / det, y = (a * dy - b * dx) / det;
+  const scale = FACEPLATE_SLIDE_LIMIT_SVG / Math.max(1, Math.hypot(x, y));
+  return setFaceplateOffset(centered, x * scale, y * scale);
+}
+
 export function setFaceplateOffset(
   state: ArmatureState,
   offsetX: number,
@@ -1831,7 +1861,7 @@ export function solveFABRIKChainIK(
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: { iterations?: number; tolerance?: number; constrainLimits?: boolean; softDamp?: boolean }
+  options?: LimbPickup & { iterations?: number; tolerance?: number; constrainLimits?: boolean; softDamp?: boolean }
 ): ArmatureState {
   if (chainIds.length < 2) return state;
   const m = chainIds.length - 1;
@@ -1881,7 +1911,7 @@ export function solveFABRIKChainIK(
       ? (state.armSwivelL ?? 0)
       : 0;
   const armFlipSign = Math.cos(armFlipDeg * DEG_TO_RAD) >= 0 ? 1 : -1;
-  const bendDir = ((endSpec?.bendDirection ?? 1) * armFlipSign) as 1 | -1;
+  const bendDir = options?.bends?.[rootId] ?? ((endSpec?.bendDirection ?? 1) * armFlipSign) as 1 | -1;
 
   // Base world angles when each joint localAngle === 0
   const zeroWorld0 = initComp[chainIds[0]].worldAngle - state.joints[chainIds[0]].localAngle;
@@ -2202,7 +2232,7 @@ export function solveFingerLaserPointIK(
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
+  options?: LimbPickup & {
     solver?: 'analytical' | 'fabrik' | 'ccd';
     constrainLimits?: boolean;
   }
@@ -3236,7 +3266,9 @@ function solvePlantedStanceLeg(
   state: ArmatureState,
   stanceSide: 'R' | 'L',
   stancePin: GroundContactPin,
-  canvasOrigin: Point2D
+  canvasOrigin: Point2D,
+  constrainLimits = false,
+  bends?: LimbPickup['bends']
 ): ArmatureState {
   const stanceFootId: JointId = stanceSide === 'R' ? 'footR' : 'footL';
   const stanceToeId: JointId = stanceSide === 'R' ? 'toeR' : 'toeL';
@@ -3244,34 +3276,21 @@ function solvePlantedStanceLeg(
   const stanceShinId: JointId = stanceSide === 'R' ? 'shinR' : 'shinL';
   const contactId: JointId = stancePin.jointId === stanceToeId ? stanceToeId : stanceFootId;
 
+  function adjustedAngle(id: JointId, change: number) {
+    const joint = next.joints[id];
+    if (joint.mode === 'PIN' || joint.physicsMode === 'rigid') return joint.localAngle;
+    const angle = joint.localAngle + change;
+    const bounds = constrainLimits && JOINT_SPEC_MAP[id].limits;
+    return bounds ? Math.max(bounds[0], Math.min(bounds[1], angle)) : angle;
+  }
+
   let next = state;
   for (let iter = 0; iter < 2; iter++) {
     next = solveJointIK(next, contactId, stancePin.x, stancePin.y, canvasOrigin, {
       solver: 'analytical',
       softDamp: false,
-      constrainLimits: false,
+      constrainLimits, bends,
     });
-  }
-
-  if (contactId === stanceFootId && stancePin.worldAngle !== undefined) {
-    const afterLeg = computeArmature(next, canvasOrigin);
-    const deltaFoot = shortestAngleDelta(afterLeg[stanceFootId].worldAngle, stancePin.worldAngle);
-    const footRt = next.joints[stanceFootId];
-    if (footRt && footRt.mode !== 'PIN' && footRt.physicsMode !== 'rigid') {
-      next = {
-        ...next,
-        joints: {
-          ...next.joints,
-          [stanceFootId]: {
-            ...footRt,
-            localAngle: applyJointAngleConstraint(
-              footRt.localAngle + deltaFoot * getPhysicsMultiplier(footRt),
-              next.continuousSpin
-            ),
-          },
-        },
-      };
-    }
   }
 
   // Jacobian refinement to lock stance contact squarely on pin
@@ -3319,11 +3338,11 @@ function solvePlantedStanceLeg(
         ...next.joints,
         [stanceFemurId]: {
           ...next.joints[stanceFemurId],
-          localAngle: next.joints[stanceFemurId].localAngle + femurDelta,
+          localAngle: adjustedAngle(stanceFemurId, femurDelta),
         },
         [stanceShinId]: {
           ...next.joints[stanceShinId],
-          localAngle: next.joints[stanceShinId].localAngle + shinDelta,
+          localAngle: adjustedAngle(stanceShinId, shinDelta),
         },
       },
     };
@@ -3337,6 +3356,24 @@ function solvePlantedStanceLeg(
     next = candidate;
   }
 
+  if (contactId === stanceFootId && stancePin.worldAngle !== undefined) {
+    const afterLeg = computeArmature(next, canvasOrigin);
+    const deltaFoot = shortestAngleDelta(afterLeg[stanceFootId].worldAngle, stancePin.worldAngle);
+    const footRt = next.joints[stanceFootId];
+    if (footRt && footRt.mode !== 'PIN' && footRt.physicsMode !== 'rigid') {
+      next = {
+        ...next,
+        joints: {
+          ...next.joints,
+          [stanceFootId]: {
+            ...footRt,
+            localAngle: adjustedAngle(stanceFootId, deltaFoot * getPhysicsMultiplier(footRt)),
+          },
+        },
+      };
+    }
+  }
+
   return next;
 }
 
@@ -3346,7 +3383,7 @@ export function solveCompensatedLegIK(
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
+  options?: LimbPickup & {
     solver?: 'analytical' | 'fabrik' | 'ccd';
     groundY?: number;
     softDamp?: boolean;
@@ -3395,7 +3432,7 @@ function solveLegReach(
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
+  options?: LimbPickup & {
     solver?: 'analytical' | 'fabrik' | 'ccd';
     groundY?: number;
     softDamp?: boolean;
@@ -3429,7 +3466,7 @@ function solveLegReach(
     startComp.footL.y,
     startComp.toeL.y
   );
-  const rawContactPin = getGroundContactPin(
+  const rawContactPin = options?.stance ?? getGroundContactPin(
     startComp[stanceFootId],
     startComp[stanceToeId],
     floorY,
@@ -3442,9 +3479,7 @@ function solveLegReach(
     !!stanceFootRt && stanceFootRt.mode !== 'PIN' && stanceFootRt.physicsMode !== 'rigid';
   const isStancePlanted =
     isStanceMovable &&
-    ((rawContactPin.supportWeight ?? 0) > 0.05 ||
-      Math.abs(startComp[stanceFootId].y - floorY) <= 32 ||
-      Math.abs(startComp[stanceToeId].y - floorY) <= 32);
+    (rawContactPin.supportWeight ?? 0) > 0;
 
   const probe = solveJointIK(startState, effectorId, targetX, targetY, canvasOrigin, options);
   const probeComp = computeArmature(probe, canvasOrigin);
@@ -3623,7 +3658,7 @@ function solveLegReach(
       softDamp: false,
     });
     if (isStancePlanted) {
-      current = solvePlantedStanceLeg(current, stanceSide, stancePin, canvasOrigin);
+      current = solvePlantedStanceLeg(current, stanceSide, stancePin, canvasOrigin, options?.constrainLimits, options?.bends);
     }
 
     // Measure COM balance error and refine hip swivel, pelvis shift, and torso counter-lean
@@ -3684,7 +3719,29 @@ function solveLegReach(
 
   // Final pass ensures stance foot remains solidly planted and active effector lands accurately on target
   if (isStancePlanted) {
-    current = solvePlantedStanceLeg(current, stanceSide, stancePin, canvasOrigin);
+    current = solvePlantedStanceLeg(current, stanceSide, stancePin, canvasOrigin, options?.constrainLimits, options?.bends);
+  }
+  if (isStancePlanted && options?.groundY !== undefined) {
+    // Back off the body shift when a leg at its limit cannot keep its contact.
+    const satisfiesContact = (pose: ArmatureState) => {
+      const joints = computeArmature(pose, canvasOrigin);
+      const contact = joints[stancePin.jointId ?? stanceFootId];
+      return Math.hypot(contact.x - stancePin.x, contact.y - stancePin.y) <= 0.25 &&
+        (stancePin.worldAngle === undefined ||
+          Math.abs(shortestAngleDelta(contact.worldAngle, stancePin.worldAngle)) <= 0.1);
+    };
+    if (!satisfiesContact(current)) {
+      const requested = current;
+      let low = 0, high = 1;
+      current = startState;
+      for (let i = 0; i < 7; i++) {
+        const fraction = (low + high) / 2;
+        const reduced = interpolateArmatures(startState, requested, fraction, 'linear');
+        const candidate = solvePlantedStanceLeg(reduced, stanceSide, stancePin, canvasOrigin, options.constrainLimits, options.bends);
+        if (satisfiesContact(candidate)) { low = fraction; current = candidate; }
+        else high = fraction;
+      }
+    }
   }
   return solveJointIK(current, effectorId, targetX, targetY, canvasOrigin, {
     ...options,
@@ -3698,7 +3755,7 @@ export function solvePlanquetteArmReach(
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
+  options?: LimbPickup & {
     solver?: 'analytical' | 'fabrik' | 'ccd';
     softDamp?: boolean;
     constrainLimits?: boolean;
@@ -3851,7 +3908,7 @@ export function solveJointIK(
   targetX: number,
   targetY: number,
   canvasOrigin: Point2D = { x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 },
-  options?: {
+  options?: LimbPickup & {
     solver?: 'analytical' | 'fabrik' | 'ccd';
     softDamp?: boolean;
     constrainLimits?: boolean;
@@ -6167,4 +6224,21 @@ export function updatePinnedTargetPosition(
     solver: options?.solver,
     constrainLimits: options?.constrainLimits,
   });
+}
+
+// Carry the finger only through the part of this thumb step outside the free arc.
+export function followThumbRotation(before: ArmatureState, after: ArmatureState, thumbId: 'thumbR' | 'thumbL'): ArmatureState {
+  const fingerId = thumbId === 'thumbR' ? 'fingerR' : 'fingerL';
+  const tipId = thumbId === 'thumbR' ? 'fingerTipR' : 'fingerTipL';
+  const finger = before.joints[fingerId];
+  if (finger.mode === 'PIN' || finger.physicsMode === 'rigid' || before.pinnedTargets?.[fingerId] || before.pinnedTargets?.[tipId]) return after;
+  const joints = computeArmature(before);
+  const factor = joints[thumbId].armReverseFactor ?? 1;
+  if (Math.abs(factor) < 1e-6) return after;
+  const gap = shortestAngleDelta(joints[fingerId].worldAngle, joints[thumbId].worldAngle);
+  const step = shortestAngleDelta(before.joints[thumbId].localAngle, after.joints[thumbId].localAngle) * factor;
+  const carry = step > 0 ? Math.max(0, gap + step - Math.max(90, gap))
+                         : Math.min(0, gap + step - Math.min(-90, gap));
+  if (!carry) return after;
+  return { ...after, joints: { ...after.joints, [fingerId]: { ...finger, localAngle: finger.localAngle + carry / factor } } };
 }

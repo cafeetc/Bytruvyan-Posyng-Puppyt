@@ -1,3 +1,5 @@
+import { usePuppetSession } from './interaction/usePuppetSession';
+import { JourneyOverlay, PuppetControls } from './components/JourneyOverlay';
 import { TaffyEngine } from './components/TaffyEngine';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
@@ -42,6 +44,7 @@ import {
   createPosePreset,
   hasArmaturePoseDelta,
   solveFingerLaserPointIK,
+  pullFaceplateToward,
 } from './utils/kinematics';
 import {
   PROJECT_FRAME_MS,
@@ -127,6 +130,7 @@ export default function App() {
     });
   }
   const engine = engineRef.current;
+  const session = usePuppetSession(engine);
 
   const restLipRef = useRef<{ x: number; y: number } | null>(null);
   if (!restLipRef.current) {
@@ -141,15 +145,7 @@ export default function App() {
   const [selectedJointId, setSelectedJointId] = useState<JointId>('lip');
   const [isPoseTransitioning, setIsPoseTransitioning] = useState(false);
 
-  const [initialAutostart] = useState(() =>
-    typeof window === 'undefined' ||
-    (() => {
-      const params = new URLSearchParams(window.location.search);
-      // The poser opens directly into the canonical T-pose. The cinematic
-      // intro remains available for review with ?intro=1.
-      return params.get('intro') !== '1' || params.get('autostart') === '1';
-    })()
-  );
+  const [initialAutostart] = useState(true);
   const [introStage, setIntroStage] = useState<IntroStage>(() =>
     initialAutostart ? 'complete' : 'faceplate_zoom'
   );
@@ -641,9 +637,9 @@ export default function App() {
   const handleUpdateArmature = useCallback(
     (next: ArmatureState) => {
       cancelPoseTransition();
-      engine.setArmature(next, null);
+      session.move(next);
     },
-    [cancelPoseTransition, engine]
+    [cancelPoseTransition, session]
   );
 
   const handleAnimateArmature = useCallback(
@@ -781,7 +777,8 @@ export default function App() {
 
       if (releaseInfo?.faceplateRelease) {
         const shot = releaseInfo.faceplateRelease;
-        animateArmatureTo(target, 440 + 180 * shot.power, 'tpose', 'smooth', undefined, shot);
+        if (shot.gazePoint) target = pullFaceplateToward(target, shot.gazePoint, DEFAULT_CANVAS_ORIGIN);
+        animateArmatureTo(target, 440 + 180 * shot.power, shot.gazePoint ? null : 'tpose', 'smooth', undefined, shot);
         return;
       }
 
@@ -1479,11 +1476,37 @@ export default function App() {
         }
       : null;
 
-  const showChrome = introStage === 'welcomed' || introStage === 'complete';
+  const showChrome = true;
   const handleBeginPosing = useCallback(() => {
     setIntroStage('complete');
     fitSymmetricalView(viewportSizeRef.current);
   }, [fitSymmetricalView]);
+
+  useEffect(() => {
+    if (session.stage === 'off') return;
+    const joints = computeArmature(createPosePreset('tpose', { ...engine.getArmature(), rootX: DEFAULT_CANVAS_ORIGIN.x, rootY: DEFAULT_CANVAS_ORIGIN.y }), DEFAULT_CANVAS_ORIGIN);
+    const { width, height } = viewportSizeRef.current;
+    let minX = joints.handL.x - 80, maxX = joints.handR.x + 80;
+    if (minX > maxX) [minX, maxX] = [maxX - 160, minX + 160];
+    let minY = joints.head.y - 300, maxY = engine.getConstraints().groundY + 90;
+    if (session.stage === 'loading') { minX = joints.lip.x - 38; maxX = joints.lip.x + 38; minY = joints.lip.y - 38; maxY = joints.lip.y + 38; }
+    else if (session.stage === 'choice') { minX = joints.lip.x - 230; maxX = joints.lip.x + 230; minY = joints.lip.y - 85; maxY = joints.lip.y + 125; }
+    else if (session.stage === 'name') { minY = joints.lip.y - 300; maxY = joints.pelvis.y + 60; }
+    else if (session.stage === 'artifact') { maxX = Math.max(maxX, joints.lip.x + 420); minY = joints.head.y - 180; maxY = joints.pelvis.y + 80; }
+    const nextZoom = Math.min(width / (maxX - minX), (height - 110) / (maxY - minY));
+    const target = { zoom: nextZoom, pan: { x: width / 2 - (minX + maxX) / 2 * nextZoom, y: (height + 70) / 2 - (minY + maxY) / 2 * nextZoom }, userEdited: false };
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = cameraRef.current, start = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const frame = reduced ? 6 : Math.min(6, Math.floor((now - start) / (1000 / 24)) + 1);
+      const t = frame / 6, ease = t * t * (3 - 2 * t), overshoot = frame === 4 || frame === 5 ? .025 : 0;
+      setCamera({ zoom: (from.zoom + (target.zoom - from.zoom) * ease) * (1 - overshoot), pan: { x: from.pan.x + (target.pan.x - from.pan.x) * ease, y: from.pan.y + (target.pan.y - from.pan.y) * ease }, userEdited: false });
+      if (frame < 6) raf = requestAnimationFrame(step); else setCamera(target);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [session.stage, engine]);
 
   return (
     <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden">
@@ -1599,7 +1622,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={handleResetTPose}
+            onClick={() => { cancelPoseTransition(); session.fullReset(); }}
             data-testid="button-reset-t-pose"
             title="Reset rig to canonical T-Pose"
             className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
@@ -1659,7 +1682,7 @@ export default function App() {
           onPanChange={handlePanChange}
           onViewportResize={handleViewportResize}
           onCursorMove={handleCursorMove}
-          onSelectJoint={setSelectedJointId}
+          onSelectJoint={id => { setSelectedJointId(id); session.select(id); }}
           onUpdateArmature={handleUpdateArmature}
           onAnimateArmature={handleAnimateArmature}
           isPoseTransitioning={isPoseTransitioning}
@@ -1668,48 +1691,34 @@ export default function App() {
           rigSystems={constraints}
           showDorsalSpines={constraints.showDorsalSpines ?? false}
           onUpdateRigSystems={handleUpdateRigSystems}
-          planquetteReachActive={introStage === 'input_name'}
+          planquetteReachActive={session.stage === 'name' || session.confirming || session.drawing || session.stage === 'absorb'}
+          inputBlocked={session.airborne}
+          inputResetKey={session.resetVersion}
+          confirmationActive={session.confirming}
+          faceplateReachActive={session.stage === 'choice'}
+          onGestureStart={(id, mode) => session.begin(id, mode)}
+          onHoverWorld={point => session.hover(point)}
+          onPinJoint={id => { cancelPoseTransition(); session.select(id); session.togglePin(id); }}
+          onOrbSegment={(shot, from, to) => session.orbSegment(shot, from, to)}
           onFaceplateDragChange={handleFaceplateDragChange}
           onFaceplateDragMove={handleFaceplateDragMove}
           onPlanquetteDragChange={handlePlanquetteDragChange}
           onPlanquetteDragMove={handlePlanquetteDragMove}
-          onDragEnd={handleElastiHoseSnap}
-          onCanvasClick={handleCanvasClick}
+          onDragEnd={info => { if (info && !session.release(info)) handleElastiHoseSnap(info); }}
+          onCanvasClick={() => { if (!session.confirming) handleCanvasClick(); }}
           energyBurstVisual={energyBurstVisual}
           fingerLaserVisual={fingerLaserVisual}
           recoilFrame={recoilFrame}
           dualLaserVisual={dualLaserVisual}
           transitionTelemetry={transitionTelemetry}
           suppressHeavyFilter={introStage !== 'complete' || Boolean(energyBurstVisual?.active)}
-          worldOverlay={
-            introStage !== 'complete' ? (
-              <FirstScreenStageSvgOverlay
-                stage={introStage}
-                origin={DEFAULT_CANVAS_ORIGIN}
-                restLip={restLip}
-                currentLip={computedJoints.lip}
-                handRWorld={computedJoints.handR}
-                handLWorld={computedJoints.handL}
-                evaluation={faceplateEvaluation}
-                isDraggingFaceplate={isDraggingFaceplate}
-                hoveredChoice={hoveredChoice}
-                committedName={pyrsonName}
-                planquetteName={planquetteName}
-                planquetteHoveredIndex={planquetteHoveredIndex}
-                planquetteHoveredChar={planquetteHoveredChar}
-                planquetteCursorWorld={planquetteCursorWorld}
-                planquetteSource={planquetteSource}
-                optimizingStep={optimizingStep}
-                darkMode={darkMode}
-                onSubmitName={handleSubmitPyrsonName}
-                onGreetingSequenceComplete={handleGreetingSequenceComplete}
-                onCalibratingHandsComplete={handleCalibratingHandsComplete}
-                onNResponseComplete={handleNResponseComplete}
-                onBeginPosing={handleBeginPosing}
-              />
-            ) : undefined
-          }
+          worldOverlay={<JourneyOverlay session={session} />}
         />
+        <PuppetControls session={session}
+          onStart={() => { cancelPoseTransition(); session.startJourney(); }}
+          onExit={() => { cancelPoseTransition(); session.exitJourney(); }}
+          onReset={() => { cancelPoseTransition(); preservedPoseRef.current = null; preservedReleaseRef.current = null; session.fullReset(); }} />
+
 
         {showChrome && showHelp && (
           <aside
@@ -1762,20 +1771,20 @@ export default function App() {
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Limits, Undo &amp; Ground</dt>
                 <dd className="text-[#E9DFF3]">
-                  Hold Shift while dragging to bypass limits. Press Cmd/Ctrl+Z to undo, or drag the green ground line vertically.
+                  Hold Shift while dragging for FK. Press Cmd/Ctrl+Z to undo, or drag the green ground line vertically.
                 </dd>
               </div>
             </dl>
           </aside>
         )}
 
-        {introStage === 'complete' && showQuickGuide && !showHelp && (
+        {session.stage === 'off' && showQuickGuide && !showHelp && (
           <div
             data-testid="quick-help-banner"
             className="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
           >
             <span className="font-vera text-[11.5px] text-[#F4EFF9] truncate">
-              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift bypasses limits
+              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift · FK
             </span>
             <button
               type="button"
@@ -1794,7 +1803,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,96%)] flex flex-wrap items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
+        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,96%)] flex flex-nowrap overflow-x-auto items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
           <label htmlFor="pose-json">JSON</label>
           <textarea id="pose-json" ref={jsonField} rows={1} wrap="off" spellCheck={false}
             className="min-w-20 flex-1 resize-none rounded-sm bg-[#302238] px-1 font-mono"
@@ -1835,9 +1844,9 @@ export default function App() {
             title="Import a Bitruvius JSON pose"
             className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] cursor-pointer"
           >Load</button>
+          <TaffyEngine readPose={readTaffyPose} />
           <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
           <span role="status">{jsonNotice}</span>
-          <TaffyEngine readPose={readTaffyPose} />
         </div>
       </main>
 

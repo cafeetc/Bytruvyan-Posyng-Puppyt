@@ -1302,7 +1302,8 @@ export function computeSenseOrbFrame(
   cursorAtRelease: Point2D,
   progress: number,
   chargeIntensity = 1,
-  viewportWorldBounds?: SenseOrbViewportBounds
+  viewportWorldBounds?: SenseOrbViewportBounds,
+  retainedRadius?: number
 ): SenseOrbVisualFrame {
   const p = Math.max(0, Math.min(1, progress));
   const dx = cursorAtRelease.x - origin.x;
@@ -1351,6 +1352,16 @@ export function computeSenseOrbFrame(
   const impactProgress = p <= 0.45 ? p / 0.45 : 1;
   const impactRingRadiusPx = impactProgress > 0 ? 24 + impactProgress * 98 * chargeBoost : 0;
   const impactRingOpacity = p < 0.45 ? (1 - impactProgress) * 0.9 : 0;
+
+  if (impact && retainedRadius !== undefined) {
+    const t = Math.min(1, (frame - SENSE_ORB_FLIGHT_FRAMES) / 3);
+    const eased = t * t * (3 - 2 * t);
+    const impactRadius = (26 + Math.sin(Math.min(1, SENSE_ORB_FLIGHT_FRAMES / ORB_FRAMES * 1.4) * Math.PI) * 7) * chargeBoost;
+    const radius = impactRadius + (retainedRadius - impactRadius) * eased;
+    return { active: true, progress: p, origin, target, head: target, tail: target, angleDeg,
+      coreRadiusPx: radius, haloRadiusPx: radius * (1 + 1.4 * (1 - eased)), opacity: 1,
+      impactRingRadiusPx: 0, impactRingOpacity: 0, embers: [] };
+  }
 
   const embers: SenseOrbEmber[] = [-18, -8, 0, 9, 19].map((spreadDeg, idx) => {
     const emberRad = ((angleDeg + spreadDeg) * Math.PI) / 180;
