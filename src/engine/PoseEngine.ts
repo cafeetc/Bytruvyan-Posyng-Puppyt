@@ -222,9 +222,10 @@ export function createDefaultConstraints(
   const rest = computeArmature({ ...createPosePreset('tpose'), rootX: canvasOrigin.x, rootY: canvasOrigin.y }, canvasOrigin);
   return {
     softLimits: false,
-    floorSnap: false,
+    floorSnap: true,
     groundY: Math.max(rest.footR.y, rest.footL.y, rest.toeR.endY, rest.toeL.endY),
-    solver: 'analytical',
+    solver: 'fabrik',
+    interactionMode: 'ik',
     showDorsalSpines: false,
   };
 }

@@ -2,13 +2,24 @@ import { usePuppetSession } from './interaction/usePuppetSession';
 import { JourneyOverlay, PuppetControls } from './components/JourneyOverlay';
 import { TaffyEngine } from './components/TaffyEngine';
 import { useViewportSensor } from './utils/viewportSensor';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
-  Anchor,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ChangeEvent,
+} from 'react';
+import {
+  Contrast,
+  Crosshair,
+  Eraser,
   HelpCircle,
   Maximize2,
   Minus,
   Moon,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -45,6 +56,7 @@ import {
   computePoseTransitionFrame,
   createPosePreset,
   hasArmaturePoseDelta,
+  interpolateArmatures,
   solveFingerLaserPointIK,
   pullFaceplateToward,
 } from './utils/kinematics';
@@ -95,6 +107,24 @@ import {
   formatSignedNum,
 } from './utils/proportions';
 import { deserializePose, serializeLottiePose, serializePose } from './utils/poseSerialization';
+import {
+  CustomSnapbackTarget,
+  captureSnapbackTarget,
+  isTPoseActiveOnScreen,
+  resolveSnapbackDestination,
+} from './utils/snapback';
+import {
+  DEFAULT_FINGER_GUN_CAPACITY,
+  InkBulletsState,
+  createInitialInkBulletsState,
+  reloadInkBullets,
+} from './utils/fingerGuns';
+import {
+  PencilStroke,
+  loadPencilStrokes,
+  savePencilStrokes,
+} from './utils/pencilStrokes';
+import { INTRO_STAGE_OBJECTS } from './data/stageObjects';
 
 const INITIAL_PAGE: PageId = 'page-22';
 
@@ -107,6 +137,7 @@ const DEFAULT_GRID: GridConfig = {
   showEightHeadGuide: true,
 };
 
+// Other IK solvers ('analytical', 'ccd') remain preserved in code; UI toggles strictly between FABRIK IK and FK.
 const SOLVER_ORDER: readonly RigSystemsConfig['solver'][] = [
   'analytical',
   'fabrik',
@@ -118,13 +149,38 @@ const SOLVER_LABELS: Record<RigSystemsConfig['solver'], string> = {
   fabrik: 'FABRIK',
   ccd: 'CCD',
 };
+
+function getInitialViewportSize(): { width: number; height: number } {
+  if (typeof window === 'undefined') {
+    return { width: 1440, height: 780 };
+  }
+  return {
+    width: Math.max(320, Math.round(window.innerWidth)),
+    height: Math.max(240, Math.round(window.innerHeight - 84)),
+  };
+}
+
 export default function App() {
   const viewportProfile = useViewportSensor();
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
-  const [viewportSize, setViewportSize] = useState({ width: 1440, height: 780 });
+  const [greyscaleMode, setGreyscaleMode] = useState(true);
+  const [colorActivationLevel, setColorActivationLevel] = useState(0);
+  const [pencilMode, setPencilMode] = useState(false);
+  const [fingerGunsMode, setFingerGunsMode] = useState(false);
+  const [inkBullets, setInkBullets] = useState<InkBulletsState>(() =>
+    createInitialInkBulletsState(DEFAULT_FINGER_GUN_CAPACITY)
+  );
+  const fingerGunsModeRef = useRef(fingerGunsMode);
+  fingerGunsModeRef.current = fingerGunsMode;
+  const [pencilStrokes, setPencilStrokes] = useState<PencilStroke[]>(() => loadPencilStrokes());
+  const [viewportSize, setViewportSize] = useState(getInitialViewportSize);
   const viewportSizeRef = useRef(viewportSize);
   viewportSizeRef.current = viewportSize;
+
+  useEffect(() => {
+    savePencilStrokes(pencilStrokes);
+  }, [pencilStrokes]);
 
   const cursorXRef = useRef<HTMLSpanElement | null>(null);
   const cursorYRef = useRef<HTMLSpanElement | null>(null);
@@ -157,7 +213,7 @@ export default function App() {
   );
   const introStageRef = useRef<IntroStage>(introStage);
   introStageRef.current = introStage;
-  const [greyscaleMode, setGreyscaleMode] = useState(false);
+
   const [hasDragged, setHasDragged] = useState(false);
   const firstDrag = useRef<{ id: number; x: number; y: number } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
@@ -197,13 +253,14 @@ export default function App() {
   const [planquetteCursorWorld, setPlanquetteCursorWorld] = useState<Point2D | null>(null);
 
   const [camera, setCamera] = useState(() => {
+    const initialSize = getInitialViewportSize();
     if (initialAutostart) {
-      const fitZoom = computeSymmetricalFitZoom(1440, 780);
+      const fitZoom = computeSymmetricalFitZoom(initialSize.width, initialSize.height);
       return {
         zoom: fitZoom,
         pan: computeSymmetricalCenterPan(
-          1440,
-          780,
+          initialSize.width,
+          initialSize.height,
           DEFAULT_CANVAS_ORIGIN.x,
           DEFAULT_CANVAS_ORIGIN.y,
           fitZoom
@@ -211,7 +268,11 @@ export default function App() {
         userEdited: false,
       };
     }
-    const introCam = computeIntroCamera(1440, 780, DEFAULT_CANVAS_ORIGIN);
+    const introCam = computeIntroCamera(
+      initialSize.width,
+      initialSize.height,
+      DEFAULT_CANVAS_ORIGIN
+    );
     return {
       zoom: introCam.zoom,
       pan: introCam.pan,
@@ -228,6 +289,10 @@ export default function App() {
   const snapback = session.snapback;
   const snapbackRef = useRef(snapback);
   snapbackRef.current = snapback;
+  const [customSnapbackTarget, setCustomSnapbackTarget] =
+    useState<CustomSnapbackTarget | null>(null);
+  const customSnapbackTargetRef = useRef(customSnapbackTarget);
+  customSnapbackTargetRef.current = customSnapbackTarget;
   const poseFileInputRef = useRef<HTMLInputElement | null>(null);
   const fingerLaserAnimRef = useRef<number | null>(null);
   const faceCannonAnimRef = useRef<number | null>(null);
@@ -726,44 +791,43 @@ export default function App() {
           return;
         }
 
-        // Quantize cleanly to 5 projected frames at 12fps:
-        // frames 1..3 = measuring-tape beam retraction; frames 4..5 = 2-frame inertia settle
+        const continuousProgress = Math.min(1, elapsedMs / FINGER_LASER_RELEASE_DURATION_MS);
+        const frame = computeFingerLaserReleaseFrame(
+          fromArmature,
+          targetArmature,
+          laserRelease.tipOrigin,
+          laserRelease.dotAtRelease,
+          continuousProgress,
+          laserRelease.side
+        );
+        engine.setArmature(frame.armature, null);
+        const comp = computeArmature(frame.armature, DEFAULT_CANVAS_ORIGIN);
+        const liveTip = comp[tipId];
+        const alignedRipplePathD = frame.ripplePathD
+          ? computeTapeRipplePath(
+              { x: liveTip.x, y: liveTip.y },
+              frame.beamEnd,
+              frame.rippleAmp ?? 0,
+              3.5
+            )
+          : undefined;
+        setFingerLaserVisual({
+          active: frame.beamActive,
+          side: laserRelease.side,
+          beamStart: { x: liveTip.x, y: liveTip.y },
+          beamEnd: frame.beamEnd,
+          dotOpacity: frame.dotOpacity,
+          ripplePathD: alignedRipplePathD,
+          rippleAmp: frame.rippleAmp,
+          phase: frame.phase,
+        });
+
         const discreteIdx = Math.min(
           FINGER_LASER_TOTAL_FRAMES - 1,
           Math.floor(elapsedMs / PROJECT_FRAME_MS)
         );
         if (discreteIdx !== lastAppliedFrame) {
           lastAppliedFrame = discreteIdx;
-          const quantizedProgress = (discreteIdx + 0.5) / FINGER_LASER_TOTAL_FRAMES;
-          const frame = computeFingerLaserReleaseFrame(
-            fromArmature,
-            targetArmature,
-            laserRelease.tipOrigin,
-            laserRelease.dotAtRelease,
-            quantizedProgress,
-            laserRelease.side
-          );
-          engine.setArmature(frame.armature, null);
-          const comp = computeArmature(frame.armature, DEFAULT_CANVAS_ORIGIN);
-          const liveTip = comp[tipId];
-          const alignedRipplePathD = frame.ripplePathD
-            ? computeTapeRipplePath(
-                { x: liveTip.x, y: liveTip.y },
-                frame.beamEnd,
-                frame.rippleAmp ?? 0,
-                3.5
-              )
-            : undefined;
-          setFingerLaserVisual({
-            active: frame.beamActive,
-            side: laserRelease.side,
-            beamStart: { x: liveTip.x, y: liveTip.y },
-            beamEnd: frame.beamEnd,
-            dotOpacity: frame.dotOpacity,
-            ripplePathD: alignedRipplePathD,
-            rippleAmp: frame.rippleAmp,
-            phase: frame.phase,
-          });
           setRecoilFrame(frame.frameNumber);
           setTransitionTelemetry({
             simFrame: (discreteIdx + 1) * SIM_FRAMES_PER_PROJECTED,
@@ -812,29 +876,32 @@ export default function App() {
       const totalDurationMs = FACE_CANNON_TOTAL_FRAMES * FACE_CANNON_FRAME_DURATION_MS;
       const groundY =
         engine.getConstraints().pressurePlateY ?? engine.getConstraints().groundY;
+      const keyframeNumbers: readonly (1 | 2 | 3 | 4 | 5)[] = [1, 2, 3, 4, 5];
+      const poses: ArmatureState[] = [
+        fromArmature,
+        ...keyframeNumbers.map(
+          (frameNumber) =>
+            computeFaceCannonRecoilFrame(
+              fromArmature,
+              targetArmature,
+              faceplateRelease.aimVector,
+              faceplateRelease.power,
+              groundY,
+              frameNumber,
+              DEFAULT_CANVAS_ORIGIN
+            ).armature
+        ),
+      ];
+
       const startMs = performance.now();
       let lastFrameApplied = 1;
-
-      const applyFrame = (frameNumber: 1 | 2 | 3 | 4 | 5) => {
-        const frame = computeFaceCannonRecoilFrame(
-          fromArmature,
-          targetArmature,
-          faceplateRelease.aimVector,
-          faceplateRelease.power,
-          groundY,
-          frameNumber,
-          DEFAULT_CANVAS_ORIGIN
-        );
-        engine.setArmature(frame.armature, null);
-        setRecoilFrame(frame.frameNumber);
-        setTransitionTelemetry({
-          simFrame: frame.frameNumber * SIM_FRAMES_PER_PROJECTED,
-          projectedFrame: frame.frameNumber,
-          sourceOffset: 0,
-        });
-      };
-
-      applyFrame(1);
+      engine.setArmature(poses[1], null);
+      setRecoilFrame(1);
+      setTransitionTelemetry({
+        simFrame: SIM_FRAMES_PER_PROJECTED,
+        projectedFrame: 1,
+        sourceOffset: 0,
+      });
 
       const step = (now: number) => {
         const elapsedMs = Math.max(0, now - startMs);
@@ -842,17 +909,29 @@ export default function App() {
           finish();
           return;
         }
-        const frameIdx = Math.min(
-          FACE_CANNON_TOTAL_FRAMES,
-          Math.floor(elapsedMs / FACE_CANNON_FRAME_DURATION_MS) + 1
-        ) as 1 | 2 | 3 | 4 | 5;
-        if (frameIdx !== lastFrameApplied) {
-          lastFrameApplied = frameIdx;
-          applyFrame(frameIdx);
-          if (frameIdx >= FACE_CANNON_TOTAL_FRAMES) {
-            finish();
-            return;
-          }
+        const exactSegment = Math.min(
+          FACE_CANNON_TOTAL_FRAMES - 1e-4,
+          (elapsedMs / totalDurationMs) * FACE_CANNON_TOTAL_FRAMES
+        );
+        const segIdx = Math.min(FACE_CANNON_TOTAL_FRAMES - 1, Math.floor(exactSegment));
+        const segT = exactSegment - segIdx;
+        const smoothArmature = interpolateArmatures(
+          poses[segIdx],
+          poses[segIdx + 1],
+          segT,
+          'linear'
+        );
+        engine.setArmature(smoothArmature, null);
+
+        const discreteFrame = Math.min(FACE_CANNON_TOTAL_FRAMES, segIdx + 1);
+        if (discreteFrame !== lastFrameApplied) {
+          lastFrameApplied = discreteFrame;
+          setRecoilFrame(discreteFrame);
+          setTransitionTelemetry({
+            simFrame: discreteFrame * SIM_FRAMES_PER_PROJECTED,
+            projectedFrame: discreteFrame,
+            sourceOffset: 0,
+          });
         }
         faceCannonAnimRef.current = requestAnimationFrame(step);
       };
@@ -891,23 +970,27 @@ export default function App() {
         return;
       }
 
-      const shouldSnapBack = snapbackRef.current;
-      if (shouldSnapBack && engine.getConstraints().pressurePlateY !== undefined) {
-        engine.setConstraints({ pressurePlateY: undefined });
-      }
-
-      const canonicalTPose = createPosePreset('tpose', {
-        ...currentArmature,
-        rootX: DEFAULT_CANVAS_ORIGIN.x,
-        rootY: DEFAULT_CANVAS_ORIGIN.y,
-        isAnchorPinned: true,
-        hipToggleSign: 1,
+      const {
+        shouldSnapBack,
+        shouldResetToTPose,
+        targetArmature,
+        targetPressurePlateY,
+      } = resolveSnapbackDestination({
+        snapbackEnabled: snapbackRef.current,
+        customTarget: customSnapbackTargetRef.current,
+        currentArmature,
+        canvasOrigin: DEFAULT_CANVAS_ORIGIN,
       });
-      const targetArmature = shouldSnapBack ? canonicalTPose : currentArmature;
+      if (shouldSnapBack) {
+        const currentPlateY = engine.getConstraints().pressurePlateY;
+        if (currentPlateY !== targetPressurePlateY) {
+          engine.setConstraints({ pressurePlateY: targetPressurePlateY });
+        }
+      }
 
       if (releaseInfo?.faceplateRelease) {
         const shot = releaseInfo.faceplateRelease;
-        const target = shot.gazePoint ? pullFaceplateToward(canonicalTPose, shot.gazePoint, DEFAULT_CANVAS_ORIGIN) : targetArmature;
+        const target = shot.gazePoint ? pullFaceplateToward(shouldSnapBack ? targetArmature : createPosePreset("tpose", currentArmature), shot.gazePoint, DEFAULT_CANVAS_ORIGIN) : targetArmature;
         animateArmatureTo(target, 440 + 180 * shot.power, shouldSnapBack && !shot.gazePoint ? 'tpose' : null, 'smooth', undefined, shot);
         return;
       }
@@ -917,7 +1000,7 @@ export default function App() {
           currentArmature,
           targetArmature,
           releaseInfo.laserRelease,
-          shouldSnapBack
+          shouldResetToTPose
         );
         return;
       }
@@ -947,6 +1030,8 @@ export default function App() {
   const handleResetTPose = useCallback(() => {
     preservedPoseRef.current = null;
     preservedReleaseRef.current = null;
+    setCustomSnapbackTarget(null);
+    customSnapbackTargetRef.current = null;
     if (engine.getConstraints().pressurePlateY !== undefined) {
       engine.setConstraints({ pressurePlateY: undefined });
     }
@@ -960,6 +1045,23 @@ export default function App() {
     });
     animateArmatureTo(canonicalTPose, ELASTI_HOSE_TRANSITION_MS, 'tpose', 'elastic');
   }, [animateArmatureTo, commitPoseHistory, engine]);
+
+  const handleDoubleClickSnapback = useCallback(() => {
+    const captured = captureSnapbackTarget(
+      engine.getArmature(),
+      engine.getConstraints(),
+      DEFAULT_CANVAS_ORIGIN
+    );
+    if (!captured.activated || !captured.target) {
+      return;
+    }
+    preservedPoseRef.current = null;
+    preservedReleaseRef.current = null;
+    setCustomSnapbackTarget(captured.target);
+    customSnapbackTargetRef.current = captured.target;
+    if (!session.snapback) session.toggleSnapback();
+    snapbackRef.current = true;
+  }, [engine]);
 
   const handleUpdateRigSystems = useCallback(
     (patch: Partial<RigSystemsConfig>) => {
@@ -1004,9 +1106,12 @@ export default function App() {
   }, [commitPoseHistory, engine]);
 
   const handleCycleSolver = useCallback(() => {
-    const current = engine.getConstraints().solver;
-    const nextIdx = (SOLVER_ORDER.indexOf(current) + 1) % SOLVER_ORDER.length;
-    engine.setConstraints({ solver: SOLVER_ORDER[nextIdx] });
+    const isCurrentlyFk = engine.getConstraints().interactionMode === 'fk';
+    if (isCurrentlyFk) {
+      engine.setConstraints({ interactionMode: 'ik', solver: 'fabrik' });
+    } else {
+      engine.setConstraints({ interactionMode: 'fk' });
+    }
   }, [engine]);
 
   useEffect(() => {
@@ -1052,6 +1157,22 @@ export default function App() {
       if (e.key === '?' && (introStageRef.current === 'welcomed' || introStageRef.current === 'complete')) {
         e.preventDefault();
         setShowHelp((prev) => !prev);
+        return;
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setPencilMode((prev) => !prev);
+        return;
+      }
+      if (
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'r' &&
+        fingerGunsModeRef.current
+      ) {
+        e.preventDefault();
+        setInkBullets((prev) => reloadInkBullets(prev));
         return;
       }
       if (e.key === 'ArrowLeft' && e.shiftKey) {
@@ -1657,8 +1778,25 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [session.stage, engine]);
 
+  const tPoseActive = useMemo(
+    () => isTPoseActiveOnScreen(pose.armature, constraints, DEFAULT_CANVAS_ORIGIN),
+    [constraints, pose.armature]
+  );
+
   return (
-    <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden" data-greyscale-mode={greyscaleMode}>
+    <div
+      className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden"
+      style={{ '--studio-color-activation': colorActivationLevel.toFixed(2) } as CSSProperties}
+      data-greyscale-mode={greyscaleMode ? 'true' : 'false'}
+      data-color-activation={colorActivationLevel.toFixed(2)}
+      data-pencil-mode={pencilMode ? 'true' : 'false'}
+      data-finger-guns-mode={fingerGunsMode ? 'true' : 'false'}
+      data-pencil-stroke-count={pencilStrokes.length}
+      data-stage-object-count={INTRO_STAGE_OBJECTS.length}
+      data-snapback-enabled={snapback ? 'true' : 'false'}
+      data-snapback-target={customSnapbackTarget ? 'pose' : 'tpose'}
+      data-tpose-active={tPoseActive ? 'true' : 'false'}
+    >
       {/* Top Control Bar — Hidden during initial intro, slides down when welcomed */}
       <header
         data-chrome-visible={showChrome ? 'true' : 'false'}
@@ -1669,7 +1807,7 @@ export default function App() {
             : 'h-0 min-h-0 py-0 border-b-0 opacity-0 -translate-y-full pointer-events-none overflow-hidden'
         }`}
       >
-        <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
           <a
             href="#top"
             onClick={(e) => {
@@ -1677,7 +1815,7 @@ export default function App() {
               fitSymmetricalView();
             }}
             data-testid="link-studio-home"
-            aria-label="Fit the Bitruvius posing canvas"
+            aria-label="Fit the Bytruvyus posing canvas"
             className="studio-wordmark font-typewriter font-bold text-xs sm:text-base text-[#F4EFF9] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#D8B4FE]"
           >
             <span className="studio-seal" aria-hidden="true"><span>B</span></span>
@@ -1698,12 +1836,21 @@ export default function App() {
           <button
             type="button"
             onClick={handleCycleSolver}
+            aria-pressed={constraints.interactionMode === 'fk'}
             data-testid="button-cycle-solver"
-            title="Cycle IK solver (Analytical · FABRIK · CCD)"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/14 text-[#D9CBE8] hover:text-[#FAF6FF] hover:bg-[#2A1D36] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            title={
+              constraints.interactionMode === 'fk'
+                ? 'Switch to FABRIK IK mode'
+                : 'Switch to FK direct joint rotation mode'
+            }
+            className="studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/14 text-[#D9CBE8] hover:text-[#FAF6FF] hover:bg-[#2A1D36] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>IK: {SOLVER_LABELS[constraints.solver]}</span>
+            <span>
+              {constraints.interactionMode === 'fk'
+                ? 'FK'
+                : `IK: ${SOLVER_LABELS.fabrik}`}
+            </span>
           </button>
 
           <button
@@ -1714,7 +1861,7 @@ export default function App() {
               handleUpdateRigSystems({ softLimits: !constraints.softLimits })
             }
             title="Toggle anatomical joint angle limits"
-            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               constraints.softLimits
                 ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
@@ -1726,31 +1873,13 @@ export default function App() {
 
           <button
             type="button"
-            aria-pressed={constraints.floorSnap}
-            data-testid="button-toggle-floor-snap"
-            onClick={() =>
-              handleUpdateRigSystems({ floorSnap: !constraints.floorSnap })
-            }
-            title="Toggle ground floor snap constraint"
-            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              constraints.floorSnap
-                ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
-                : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
-            }`}
-          >
-            <Anchor className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Floor Snap</span>
-          </button>
-
-          <button
-            type="button"
             aria-pressed={constraints.showDorsalSpines ?? false}
             data-testid="button-toggle-spines"
             onClick={() =>
               handleUpdateRigSystems({ showDorsalSpines: !(constraints.showDorsalSpines ?? false) })
             }
             title="Toggle Back mode: reveal the cardboard cutout bones and hips"
-            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               (constraints.showDorsalSpines ?? false)
                 ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
@@ -1767,42 +1896,127 @@ export default function App() {
             title="Toggle elastic snapback to T-Pose on release"
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               snapback
-                ? 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
+                ? customSnapbackTarget
+                  ? 'bg-[#2C143B] border-[#A855F7]/70 text-[#FAF6FF]'
+                  : 'bg-[#2C143B] border-[#D8B4FE]/40 text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/14 text-[#B8A9C9] hover:text-[#FAF6FF]'
             }`}
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Snapback</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${customSnapbackTarget && snapback ? 'text-[#D8B4FE]' : ''}`} />
+            <span className="hidden sm:inline">
+              {customSnapbackTarget ? 'Snapback · Pose' : 'Snapback'}
+            </span>
           </button>
 
           <span
             data-testid="pose-diagnostics"
-            title="Live pose energy and constraint diagnostics"
-            className="hidden xl:inline font-typewriter text-[9px] text-[#9F8EAA] tabular-nums"
+            title="Live pose energy and ground contact diagnostics"
+            className="hidden 2xl:inline font-typewriter text-[9px] text-[#9F8EAA] tabular-nums whitespace-nowrap"
           >
-            E:{Math.round(computePoseEnergy(engine.getArmature()).normalized * 100)}% · {constraints.floorSnap ? 'GROUND' : 'FREE'}
+            E:{Math.round(computePoseEnergy(engine.getArmature()).normalized * 100)}% ·{' '}
+            {snapshot.groundContact.groundedFootCount > 0 ||
+            snapshot.groundContact.groundedBodyContact
+              ? 'GROUND'
+              : 'AIR'}
           </span>
 
-          <span className="h-4 w-px bg-[#EBE0F5]/14 mx-0.5" aria-hidden="true" />
+          <span className="hidden lg:inline-block h-4 w-px bg-[#EBE0F5]/14 mx-0.5" aria-hidden="true" />
 
           <button
             type="button"
             onClick={() => { cancelPoseTransition(); session.fullReset(); }}
             data-testid="button-reset-t-pose"
-            title="Reset rig to canonical T-Pose"
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            title="Revert to T-pose"
+            className="studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>T-Pose</span>
           </button>
 
-
-
-          <button type="button" aria-pressed={greyscaleMode}
-            onClick={() => setGreyscaleMode(value => !value)}
-            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold border border-[#EBE0F5]/20 text-[#EFEAF4] aria-pressed:border-[#6EE7B7]">
-            Greyscale
+          <button
+            type="button"
+            aria-pressed={pencilMode}
+            data-testid="button-toggle-pencil"
+            onClick={() => setPencilMode((prev) => !prev)}
+            title="Vandalize the canvas (P)"
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              pencilMode
+                ? 'bg-[#2C143B] border-[#4ADE80]/70 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
+            }`}
+          >
+            <Pencil className={`w-3.5 h-3.5 ${pencilMode ? 'text-[#4ADE80]' : ''}`} />
+            <span className="hidden sm:inline">Pencil</span>
+            <kbd className="hidden md:inline text-[9px] opacity-75">P</kbd>
           </button>
+
+          {pencilStrokes.length > 0 && (
+            <button
+              type="button"
+              data-testid="button-clear-pencil"
+              onClick={() => setPencilStrokes([])}
+              title={`Clear ${pencilStrokes.length} saved pencil stroke${pencilStrokes.length === 1 ? '' : 's'}`}
+              className="studio-control px-2 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#D9CBE8] hover:text-white hover:bg-[#2C143B] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Eraser className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Clear</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-pressed={fingerGunsMode}
+            data-testid="button-toggle-finger-guns"
+            onClick={() => setFingerGunsMode((prev) => !prev)}
+            title="Pull back your thumb and shoot. WARNING: must reload"
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              fingerGunsMode
+                ? 'bg-[#2C143B] border-[#F59E0B]/70 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
+            }`}
+          >
+            <Crosshair className={`w-3.5 h-3.5 ${fingerGunsMode ? 'text-[#F59E0B]' : ''}`} />
+            <span className="hidden sm:inline">Finger Guns</span>
+          </button>
+
+          {fingerGunsMode && (
+            <button
+              type="button"
+              data-testid="button-reload-finger-guns"
+              onClick={() => setInkBullets((prev) => reloadInkBullets(prev))}
+              title="Reload ink bullets (R)"
+              className={`studio-control px-2 py-1 sm:py-1.5 font-typewriter text-[10px] font-bold rounded-[2px] border flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                inkBullets.remaining <= 0
+                  ? 'bg-[#450A0A] border-[#F87171]/80 text-[#FEE2E2] animate-pulse'
+                  : 'bg-[#1D1026] border-[#F59E0B]/45 text-[#FDE68A] hover:bg-[#2C143B]'
+              }`}
+            >
+              <span>
+                {Number.isFinite(inkBullets.remaining)
+                  ? `${inkBullets.remaining}/${inkBullets.capacity}`
+                  : 'INF'}
+              </span>
+              <span>{inkBullets.remaining <= 0 ? 'RELOAD' : 'Reload'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-pressed={greyscaleMode}
+            data-testid="button-toggle-greyscale"
+            onClick={() => setGreyscaleMode((prev) => !prev)}
+            title="Toggle Greyscale mode with selective active highlights"
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              greyscaleMode
+                ? 'bg-[#2C143B] border-[#C084FC]/70 text-[#FAF6FF]'
+                : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
+            }`}
+          >
+            <Contrast className={`w-3.5 h-3.5 ${greyscaleMode ? 'text-[#C084FC]' : ''}`} />
+            <span className="hidden sm:inline">Greyscale</span>
+          </button>
+
+
 
           <button
             type="button"
@@ -1810,7 +2024,7 @@ export default function App() {
             data-testid="button-toggle-lighting"
             onClick={() => setDarkMode((prev) => !prev)}
             title="Toggle Dark Mode"
-            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               darkMode
                 ? 'bg-[#FAF6FF] border-white text-[#16001E]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white'
@@ -1822,7 +2036,7 @@ export default function App() {
 
           <div
             title={`Active Viewport Mode: ${viewportProfile.deviceType.toUpperCase()} (${viewportProfile.width}x${viewportProfile.height})`}
-            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded-[2px] bg-[#1D1026]/80 border border-[#EBE0F5]/10 text-[10px] font-vera text-[#A78BFA]"
+            className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded-[2px] bg-[#1D1026]/80 border border-[#EBE0F5]/10 text-[10px] font-vera text-[#A78BFA] whitespace-nowrap"
           >
             <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
             <span className="capitalize">{viewportProfile.deviceType}</span>
@@ -1835,14 +2049,14 @@ export default function App() {
             data-testid="button-toggle-help"
             onClick={() => setShowHelp((prev) => !prev)}
             title="Toggle Pose Studio Guide (?)"
-            className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               showHelp
                 ? 'bg-[#2C143B] border-[#6EE7B7] text-[#FAF6FF]'
                 : 'bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B]'
             }`}
           >
             <HelpCircle className="w-3.5 h-3.5 text-[#6EE7B7]" />
-            <span>Guide</span>
+            <span className="hidden sm:inline">Guide</span>
           </button>
         </div>
         <PuppetControls session={session}
@@ -1874,6 +2088,13 @@ export default function App() {
           pageId={pageId}
           grid={DEFAULT_GRID}
           darkMode={darkMode}
+          greyscaleMode={greyscaleMode}
+          pencilMode={pencilMode}
+          fingerGunsMode={fingerGunsMode}
+          inkBullets={inkBullets}
+          onInkBulletsChange={setInkBullets}
+          pencilStrokes={pencilStrokes}
+          onPencilStrokesChange={setPencilStrokes}
           zoom={camera.zoom}
           pan={camera.pan}
           armature={pose.armature}
@@ -1907,12 +2128,18 @@ export default function App() {
           onPlanquetteDragMove={handlePlanquetteDragMove}
           onDragEnd={info => { if (info && !session.release(info)) handleElastiHoseSnap(info); }}
           onCanvasClick={() => { if (!session.confirming) handleCanvasClick(); }}
+          onColorActivationChange={setColorActivationLevel}
           energyBurstVisual={energyBurstVisual}
           fingerLaserVisual={fingerLaserVisual}
           recoilFrame={recoilFrame}
           dualLaserVisual={dualLaserVisual}
           transitionTelemetry={transitionTelemetry}
-          suppressHeavyFilter={introStage !== 'complete' || Boolean(energyBurstVisual?.active)}
+          suppressHeavyFilter={
+            introStage !== 'complete' ||
+            Boolean(energyBurstVisual?.active) ||
+            isPoseTransitioning ||
+            recoilFrame > 0
+          }
           worldOverlay={<>
             <JourneyOverlay session={session} />
             {session.stage === 'off' && (
@@ -1931,7 +2158,7 @@ export default function App() {
             ref={helpPanelRef}
             data-testid="help-panel"
             aria-label="Pose Studio Help"
-            className="absolute top-2 right-3 sm:right-6 z-30 w-[min(360px,calc(100vw-24px))] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/95 text-[#FAF6FF] shadow-lg backdrop-blur-sm"
+            className="studio-menu-surface absolute top-2 right-3 sm:right-6 z-30 w-[min(360px,calc(100vw-24px))] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/95 text-[#FAF6FF] shadow-lg backdrop-blur-sm"
           >
             <div className="px-3.5 py-2.5 border-b border-[#EBE0F5]/18 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1966,13 +2193,19 @@ export default function App() {
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Snapback &amp; T-Pose</dt>
                 <dd className="text-[#E9DFF3]">
-                  Snapback defaults on in the top bar. Toggle it off to hold any pose across drags until you click T-Pose.
+                  Snapback defaults on in the top bar. Toggle it off to hold any pose, or double-click Snapback whenever the rig differs from T-Pose to make the current pose your snapback target until you click T-Pose.
                 </dd>
               </div>
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Ground &amp; Weight Absorption</dt>
                 <dd className="text-[#E9DFF3]">
                   Drag the green ground line vertically: ankle anchors shift first with level feet, and toes absorb weight once ankles leave the ground.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-bold text-[#6EE7B7]">Pencil Mode (P), Finger Guns &amp; Greyscale</dt>
+                <dd className="text-[#E9DFF3]">
+                  Press P to turn extended fingertip lasers into drawing pencils with saved lines across modes. Toggle Finger Guns so moving the default thumb beyond the finger cocks like a clicky revolver hammer (click thumb to cock/fire) with light wrist inertia. Toggle Greyscale to keep the purple faceplate and active fingertips illuminated.
                 </dd>
               </div>
               <div>

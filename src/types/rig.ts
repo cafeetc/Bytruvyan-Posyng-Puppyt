@@ -176,6 +176,7 @@ export interface ComputedJoint {
   shoulderSwivelPressureRatio?: number;
   loinStretchRatio?: number;
   armReverseFactor?: number;
+  thumbLockStrainRatio?: number;
 }
 
 export interface RigHierarchyAuditReport {
@@ -324,6 +325,7 @@ export interface RigSystemsConfig {
   groundY: number;
   pressurePlateY?: number;
   solver: 'analytical' | 'fabrik' | 'ccd';
+  interactionMode?: 'ik' | 'fk';
   showDorsalSpines?: boolean;
 }
 

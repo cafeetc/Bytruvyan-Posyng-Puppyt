@@ -8,6 +8,13 @@ import {
   TurnDirection,
 } from '../types/canvas';
 
+import {
+  ANALOG_PAPER_DATA_URI,
+  PAGE_21_PAPER_DATA_URI,
+  PAGE_22_COVER_DATA_URI,
+  VECTOR_BORDER_DATA_URI,
+} from '../data/tracedTextures';
+
 export const PAPER_WIDTH = 1363;
 export const PAPER_HEIGHT = 1800;
 
@@ -20,11 +27,11 @@ export const SRC_CORNER = 32;
 export const SRC_EDGE = 32;
 
 export const REPOSITORY_ASSET_PATHS = {
-  vectorBorderSvg: '/assets/aistudio/Vector_paper_2dac36ce.svg',
-  vectorPaperSvg: '/assets/aistudio/Vector_paper_png_2dac36ce.svg',
-  analogPaperPng: '/assets/aistudio/Analog_paper_png_1a4024ad.png',
-  page21PaperPng: '/assets/manual/page_21_paper.png',
-  page22CoverPng: '/assets/manual/page_22_cover.png',
+  vectorBorderSvg: VECTOR_BORDER_DATA_URI,
+  vectorPaperSvg: VECTOR_BORDER_DATA_URI,
+  analogPaperPng: ANALOG_PAPER_DATA_URI,
+  page21PaperPng: PAGE_21_PAPER_DATA_URI,
+  page22CoverPng: PAGE_22_COVER_DATA_URI,
 } as const;
 
 export const PAGE_SEQUENCE: readonly PageId[] = ['page-21', 'page-22'];

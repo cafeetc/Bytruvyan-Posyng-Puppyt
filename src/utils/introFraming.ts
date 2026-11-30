@@ -1328,10 +1328,13 @@ export function computeSenseOrbFrame(
 
   const power = Math.max(0.2, Math.min(1, chargeIntensity));
   // Drag distance/charge controls how aggressively the projectile reaches the edge.
-  const frame = Math.min(ORB_FRAMES, Math.floor(p * ORB_FRAMES + 1e-8));
-  const flight = Math.min(1, frame / SENSE_ORB_FLIGHT_FRAMES);
-  const impact = frame >= SENSE_ORB_FLIGHT_FRAMES;
-  const fall = (frame - SENSE_ORB_FLIGHT_FRAMES + 1) / SENSE_ORB_SHATTER_FRAMES;
+  const frameFloat = p * ORB_FRAMES;
+  const flight = Math.min(1, frameFloat / SENSE_ORB_FLIGHT_FRAMES);
+  const impact = p >= SENSE_ORB_FLIGHT_FRAMES / ORB_FRAMES - 1e-8;
+  const fall = Math.max(
+    0,
+    (frameFloat - SENSE_ORB_FLIGHT_FRAMES + 1) / SENSE_ORB_SHATTER_FRAMES
+  );
   const travelEase = 1 - Math.pow(1 - flight, 1.1 + power * 0.7);
   const tailLagP = Math.max(0, p - 0.08) / 0.92;
   const tailEase = 1 - Math.pow(1 - tailLagP, 1.45);
@@ -1354,7 +1357,7 @@ export function computeSenseOrbFrame(
   const impactRingOpacity = p < 0.45 ? (1 - impactProgress) * 0.9 : 0;
 
   if (impact && retainedRadius !== undefined) {
-    const t = Math.min(1, (frame - SENSE_ORB_FLIGHT_FRAMES) / 3);
+    const t = Math.min(1, (frameFloat - SENSE_ORB_FLIGHT_FRAMES) / 3);
     const eased = t * t * (3 - 2 * t);
     const impactRadius = (26 + Math.sin(Math.min(1, SENSE_ORB_FLIGHT_FRAMES / ORB_FRAMES * 1.4) * Math.PI) * 7) * chargeBoost;
     const radius = impactRadius + (retainedRadius - impactRadius) * eased;

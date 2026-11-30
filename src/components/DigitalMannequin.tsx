@@ -1,11 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   COLLAR_LINK_SCALE,
-  REPO_FACE_PURPLE,
-  REPO_GREEN_GLOW_LIGHT,
-  REPO_GREEN_JOINT_LIGHT,
-  REPO_SVG_PURPLE,
-  REPO_STRAIN_CRIMSON,
   TORSO_HANDLE_CENTER_SVG,
 } from '../data/digitalRig';
 import { ArmatureState, ComputedJoint, JointId, Point2D } from '../types/rig';
@@ -25,6 +20,12 @@ import {
 } from '../utils/introFraming';
 import { HIGH_ENERGY_POSE_THRESHOLD } from '../utils/frameProjection';
 import { PUPPYT_TO_EVOLVED_SCALE } from '../utils/proportions';
+import {
+  blendHexColors,
+  desaturateHex,
+  resolveMannequinPalette,
+} from '../utils/colorPalette';
+import { getPencilPaletteForSide } from '../utils/pencilStrokes';
 
 interface DigitalMannequinProps {
   armature: ArmatureState;
@@ -32,6 +33,8 @@ interface DigitalMannequinProps {
   selectedJointId: JointId;
   zoom: number;
   darkMode: boolean;
+  greyscaleMode?: boolean;
+  pencilMode?: boolean;
   isPanning: boolean;
   isMotionActive?: boolean;
   isPosing?: boolean;
@@ -62,31 +65,6 @@ interface DigitalMannequinProps {
   isLowPerformance?: boolean;
 }
 
-const DARK_MODE_BONE_GREEN = '#34D399';
-const DARK_MODE_FLESH_GREEN = '#6EE7B7';
-const DARK_MODE_HIGHLIGHT_PURPLE = '#D8B4FE';
-const DARK_MODE_COOL_CRIMSON = '#F43F5E';
-
-function blendHexColors(fromHex: string, toHex: string, ratio: number): string {
-  const t = Math.max(0, Math.min(1, ratio));
-  if (t <= 0) return fromHex;
-  if (t >= 1) return toHex;
-  const parse = (hex: string) => {
-    const clean = hex.replace('#', '');
-    return [
-      parseInt(clean.slice(0, 2), 16),
-      parseInt(clean.slice(2, 4), 16),
-      parseInt(clean.slice(4, 6), 16),
-    ];
-  };
-  const [r1, g1, b1] = parse(fromHex);
-  const [r2, g2, b2] = parse(toHex);
-  const r = Math.round(r1 + (r2 - r1) * t);
-  const g = Math.round(g1 + (g2 - g1) * t);
-  const b = Math.round(b1 + (b2 - b1) * t);
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
 function toMatrixAttr(m: readonly [number, number, number, number, number, number]): string {
   return `matrix(${m[0].toFixed(5)} ${m[1].toFixed(5)} ${m[2].toFixed(5)} ${m[3].toFixed(5)} ${m[4].toFixed(2)} ${m[5].toFixed(2)})`;
 }
@@ -115,6 +93,8 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   selectedJointId,
   zoom,
   darkMode,
+  greyscaleMode = false,
+  pencilMode = false,
   isPanning,
   isMotionActive = false,
   isPosing = false,
@@ -149,6 +129,11 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
       ? Math.min(1, (poseEnergy - HIGH_ENERGY_POSE_THRESHOLD) / (1 - HIGH_ENERGY_POSE_THRESHOLD) * 0.7 + 0.3)
       : 0;
   const [hoveredJointId, setHoveredJointId] = useState<JointId | null>(null);
+  const [isTorsoHovered, setIsTorsoHovered] = useState(false);
+  const [isWaistHovered, setIsWaistHovered] = useState(false);
+  const isModelHovered = hoveredJointId !== null || isTorsoHovered || isWaistHovered;
+  const isModelEngaged = isPosing || isMotionActive;
+
   const hoverStackRef = useRef<{
     stackIds: JointId[];
     currentIndex: number;
@@ -167,10 +152,24 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   );
   const absorbEased = smoothstep01(faceplateAbsorbProgress);
   const shootEased = smoothstep01(faceplateShootProgress);
+  const palette = resolveMannequinPalette({
+    darkMode,
+    greyscaleMode,
+    isModelActive: isModelEngaged,
+    isModelHovered,
+    hoveredJointId,
+    selectedJointId,
+    isFaceplateActive,
+    isFaceplateChargingOrShooting: absorbEased > 0.02 || shootEased > 0.02,
+    hasFireball,
+    activeLaserSide,
+    pencilMode,
+    isPoseActive: isPosing || isMotionActive,
+  });
   const faceplateCharge = computeFaceplateGreenCharge(
     faceplateAbsorbProgress,
     faceplateShootProgress,
-    darkMode
+    darkMode || greyscaleMode
   );
   const blendMode = darkMode ? 'normal' : 'multiply';
   const inkOpacity = 0.94;
@@ -180,18 +179,39 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   const haloStdDev = Number((Math.max(0.4, 2.4 - (edgeThreshold / 100) * 1.8)).toFixed(2));
   const coreStdDev = Number((Math.max(0.15, 0.75 - (edgeThreshold / 100) * 0.55)).toFixed(2));
   const alphaSlope = Number((1.0 + (edgeThreshold / 100) * 0.65).toFixed(2));
-  const bodyFill = darkMode ? DARK_MODE_BONE_GREEN : 'url(#bitruvius-ink-body-grad)';
+  const bodyFill = 'url(#bitruvius-ink-body-grad)';
   const faceFill = 'url(#bitruvius-face-grad)';
-  const greenJoint = darkMode ? DARK_MODE_BONE_GREEN : REPO_GREEN_JOINT_LIGHT;
-  const greenGlow = darkMode ? DARK_MODE_HIGHLIGHT_PURPLE : REPO_GREEN_GLOW_LIGHT;
-  const hoverAccent = greenGlow;
-  const activeAccent = greenGlow;
-  const darkGreenFill = darkMode ? '#064E3B' : '#143828';
-  const strainRed = darkMode ? DARK_MODE_COOL_CRIMSON : REPO_STRAIN_CRIMSON;
-  const thumbBaseHex = darkMode ? DARK_MODE_BONE_GREEN : '#4A2259';
+  const greenJoint = palette.jointFillHex;
+  const greenGlow = palette.jointRingHex;
+  const hoverAccent = palette.activeJointHighlightHex;
+  const activeAccent = palette.activeJointHighlightHex;
+  const darkGreenFill = palette.backFillHex;
+  const strainRed = palette.strainCrimsonHex;
+  const thumbBaseHex = palette.thumbBaseHex;
   const getSwivelFill = (id: JointId) => (hoveredJointId === id ? faceFill : darkGreenFill);
   const getSpineFill = () => (hoveredJointId === 'lumbar' || hoveredJointId === 'thorax' ? faceFill : darkGreenFill);
   const getHipFill = (id: JointId) => (hoveredJointId === id ? faceFill : darkGreenFill);
+
+  const isTorsoRevealed = isTorsoHovered || Boolean(isPosing);
+
+  const thumbStrainR = computedJoints.thumbR.thumbLockStrainRatio ?? 0;
+  const thumbStrainL = computedJoints.thumbL.thumbLockStrainRatio ?? 0;
+  const thumbFillR =
+    thumbStrainR > 0
+      ? blendHexColors(thumbBaseHex, strainRed, Math.min(1, thumbStrainR * 0.92))
+      : thumbBaseHex;
+  const thumbFillL =
+    thumbStrainL > 0
+      ? blendHexColors(thumbBaseHex, strainRed, Math.min(1, thumbStrainL * 0.92))
+      : thumbBaseHex;
+  const armFillR =
+    thumbStrainR > 0.08
+      ? blendHexColors(palette.bodyStops[1], strainRed, Math.min(0.8, thumbStrainR * 0.72))
+      : bodyFill;
+  const armFillL =
+    thumbStrainL > 0.08
+      ? blendHexColors(palette.bodyStops[1], strainRed, Math.min(0.8, thumbStrainL * 0.72))
+      : bodyFill;
 
   const svgMatrices = useMemo(() => {
     const m = (id: JointId, mirrorX = false) =>
@@ -345,39 +365,45 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   const segStroke = (jointId: JointId) => {
     if (jointId === 'fingerR' || jointId === 'fingerL') {
       if (hoveredJointId === jointId) return hoverAccent;
-      return 'none';
+      return palette.bodyBaseOutlineHex ?? 'none';
     }
     if (selectedJointId === jointId) return activeAccent;
     if (hoveredJointId === jointId) return hoverAccent;
-    return 'none';
+    return palette.bodyBaseOutlineHex ?? 'none';
   };
 
   const segStrokeWidth = (jointId: JointId) => {
     if (jointId === 'fingerR' || jointId === 'fingerL') {
       if (hoveredJointId === jointId) return 1.5;
-      return 0;
+      return palette.bodyBaseOutlineWidth;
     }
     if (selectedJointId === jointId) return 1.8;
     if (hoveredJointId === jointId) return 1.5;
-    return 0;
+    return palette.bodyBaseOutlineWidth;
   };
 
   const segStrokeOpacity = (jointId: JointId) => {
     if (jointId === 'fingerR' || jointId === 'fingerL') {
-      if (hoveredJointId === jointId) return darkMode ? 0.45 : 0.4;
-      return 0;
+      if (hoveredJointId === jointId) return darkMode ? 0.65 : 0.4;
+      return palette.bodyBaseOutlineHex ? 0.68 : 0;
     }
-    if (selectedJointId === jointId) return darkMode ? 0.62 : 0.56;
-    if (hoveredJointId === jointId) return darkMode ? 0.45 : 0.4;
-    return 0;
+    if (selectedJointId === jointId) return darkMode ? 0.78 : 0.56;
+    if (hoveredJointId === jointId) return darkMode ? 0.65 : 0.4;
+    return palette.bodyBaseOutlineHex ? 0.68 : 0;
   };
 
   const bindSegment = (jointId: JointId) => ({
     'data-joint-id': jointId,
     strokeOpacity: segStrokeOpacity(jointId),
     style: { cursor: isPanning ? 'grabbing' : 'pointer' } as React.CSSProperties,
-    onPointerEnter: () => setHoveredJointId(jointId),
-    onPointerLeave: () => setHoveredJointId(null),
+    onPointerEnter: () => {
+      setHoveredJointId(jointId);
+      onHoverJoint?.(jointId);
+    },
+    onPointerLeave: () => {
+      setHoveredJointId(null);
+      onHoverJoint?.(null);
+    },
     onPointerDown: (e: React.PointerEvent<SVGElement>) => onPointerDownBone(e, jointId),
   });
 
@@ -385,29 +411,39 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
     <g
       data-digital-bones="true"
       data-model-style="svg-pose-full"
-      data-model-color={bodyFill}
+      data-model-color={palette.bodyStops[1]}
+      data-joint-color={palette.jointFillHex}
+      data-faceplate-color={palette.faceplateStops[1]}
+      data-faceplate-mode={greyscaleMode || darkMode ? 'purple' : 'green'}
+      data-faceplate-full-sat={palette.faceplateIsFullSat ? 'true' : 'false'}
+      data-fingertip-r-full-sat={palette.fingertipRFullSat ? 'true' : 'false'}
+      data-fingertip-l-full-sat={palette.fingertipLFullSat ? 'true' : 'false'}
+      data-greyscale-mode={greyscaleMode ? 'true' : 'false'}
+      data-model-hovered={isModelHovered ? 'true' : 'false'}
       data-selection-glow={greenGlow}
       data-prometheus-wings="removed"
       style={
         darkMode && !isMotionActive
           ? {
-              filter: 'drop-shadow(0 0 1.4px rgba(216, 206, 224, 0.5))',
+              filter: greyscaleMode
+                ? 'drop-shadow(0 0 1.4px rgba(220, 220, 224, 0.35))'
+                : 'drop-shadow(0 0 1.4px rgba(187, 247, 208, 0.35))',
             }
           : undefined
       }
     >
       <defs>
-        {/* Natural iron-gall plum & mulberry ink gradients */}
+        {/* Natural iron-gall plum (light) / luminous light-green (dark) / subtle greyscale ink gradients */}
         <linearGradient id="bitruvius-ink-body-grad" x1="15%" y1="0%" x2="85%" y2="100%">
-          <stop offset="0%" stopColor={darkMode ? '#4A1B5E' : '#3C0E4E'} stopOpacity={darkMode ? 0.94 : 0.87} />
-          <stop offset="52%" stopColor={darkMode ? '#39124A' : '#2E083E'} stopOpacity={darkMode ? 0.96 : 0.90} />
-          <stop offset="100%" stopColor={darkMode ? '#2B0B38' : '#22042E'} stopOpacity={darkMode ? 0.95 : 0.89} />
+          <stop offset="0%" stopColor={palette.bodyStops[0]} stopOpacity={darkMode ? 0.96 : 0.87} />
+          <stop offset="52%" stopColor={palette.bodyStops[1]} stopOpacity={darkMode ? 0.97 : 0.90} />
+          <stop offset="100%" stopColor={palette.bodyStops[2]} stopOpacity={darkMode ? 0.96 : 0.89} />
         </linearGradient>
 
         <radialGradient id="bitruvius-face-grad" cx="42%" cy="38%" r="65%">
-          <stop offset="0%" stopColor={darkMode ? '#C084FC' : '#4ADE80'} stopOpacity={0.96} />
-          <stop offset="60%" stopColor={darkMode ? '#9333EA' : '#16A34A'} stopOpacity={0.98} />
-          <stop offset="100%" stopColor={darkMode ? '#6B21A8' : '#15803D'} stopOpacity={1} />
+          <stop offset="0%" stopColor={palette.faceplateStops[0]} stopOpacity={0.96} />
+          <stop offset="60%" stopColor={palette.faceplateStops[1]} stopOpacity={0.98} />
+          <stop offset="100%" stopColor={palette.faceplateStops[2]} stopOpacity={1} />
         </radialGradient>
 
         {/* Subtle Leonardo pen cross-hatching texture */}
@@ -423,7 +459,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             y1="0"
             x2="0"
             y2="8"
-            stroke={darkMode ? DARK_MODE_HIGHLIGHT_PURPLE : '#180222'}
+            stroke={darkMode ? palette.jointRingHex : '#180222'}
             strokeWidth="0.65"
             strokeOpacity={darkMode ? 0.09 : 0.14}
           />
@@ -551,14 +587,16 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             transform: `scale(${spotlightMetrics.scale * (1 - 0.82 * absorbEased)})`,
             transformOrigin: '0px 0px',
             transition:
-              absorbEased > 0.01 ? undefined : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+              isFaceplateActive || isMotionActive || absorbEased > 0.01
+                ? undefined
+                : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           <circle
             r={spotlightMetrics.baseRadiusPx}
-            fill={darkMode ? '#9333EA' : '#16A34A'}
+            fill={palette.faceplateSpotlightFillHex}
             fillOpacity={darkMode ? 0.14 : 0.12}
-            stroke={darkMode ? '#C084FC' : '#22C55E'}
+            stroke={palette.faceplateSpotlightStrokeHex}
             strokeOpacity={0.34}
             strokeWidth={1.25}
             vectorEffect="non-scaling-stroke"
@@ -1024,7 +1062,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.humerusR)}
-          fill={bodyFill}
+          fill={armFillR}
           stroke={segStroke('humerusR')}
           strokeWidth={segStrokeWidth('humerusR')}
           {...bindSegment('humerusR')}
@@ -1071,7 +1109,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.forearmR)}
-          fill={bodyFill}
+          fill={armFillR}
           stroke={segStroke('forearmR')}
           strokeWidth={segStrokeWidth('forearmR')}
           {...bindSegment('forearmR')}
@@ -1119,9 +1157,21 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.fingerR)}
-          fill={activeLaserSide === 'R' || activeLaserSide === 'both' ? '#22C55E' : bodyFill}
-          stroke={activeLaserSide === 'R' || activeLaserSide === 'both' ? '#BBF7D0' : segStroke('fingerR')}
-          strokeWidth={activeLaserSide === 'R' || activeLaserSide === 'both' ? 2.1 : segStrokeWidth('fingerR')}
+          fill={
+            activeLaserSide === 'R' || activeLaserSide === 'both'
+              ? pencilMode
+                ? getPencilPaletteForSide('R')[0]
+                : palette.fingertipRCapHex
+              : bodyFill
+          }
+          stroke={
+            activeLaserSide === 'R' || activeLaserSide === 'both'
+              ? palette.fingertipRRingHex
+              : segStroke('fingerR')
+          }
+          strokeWidth={
+            activeLaserSide === 'R' || activeLaserSide === 'both' ? 2.1 : segStrokeWidth('fingerR')
+          }
           data-finger-laser-active={activeLaserSide === 'R' || activeLaserSide === 'both' ? 'true' : undefined}
           {...bindSegment('fingerR')}
         >
@@ -1145,8 +1195,8 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               cx="1405"
               cy="688"
               r="5.5"
-              fill="#ECFDF5"
-              stroke="#4ADE80"
+              fill={palette.fingertipRCapHex}
+              stroke={palette.fingertipRRingHex}
               strokeWidth="2"
               pointerEvents="none"
               vectorEffect="non-scaling-stroke"
@@ -1155,7 +1205,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.thumbR)}
-          fill={thumbBaseHex}
+          fill={thumbFillR}
           stroke={segStroke('thumbR')}
           strokeWidth={segStrokeWidth('thumbR')}
           {...bindSegment('thumbR')}
@@ -1223,7 +1273,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.humerusL)}
-          fill={bodyFill}
+          fill={armFillL}
           stroke={segStroke('humerusL')}
           strokeWidth={segStrokeWidth('humerusL')}
           {...bindSegment('humerusL')}
@@ -1270,7 +1320,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.forearmL)}
-          fill={bodyFill}
+          fill={armFillL}
           stroke={segStroke('forearmL')}
           strokeWidth={segStrokeWidth('forearmL')}
           {...bindSegment('forearmL')}
@@ -1318,9 +1368,21 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.fingerL)}
-          fill={activeLaserSide === 'L' || activeLaserSide === 'both' ? '#22C55E' : bodyFill}
-          stroke={activeLaserSide === 'L' || activeLaserSide === 'both' ? '#BBF7D0' : segStroke('fingerL')}
-          strokeWidth={activeLaserSide === 'L' || activeLaserSide === 'both' ? 2.1 : segStrokeWidth('fingerL')}
+          fill={
+            activeLaserSide === 'L' || activeLaserSide === 'both'
+              ? pencilMode
+                ? getPencilPaletteForSide('L')[0]
+                : palette.fingertipLCapHex
+              : bodyFill
+          }
+          stroke={
+            activeLaserSide === 'L' || activeLaserSide === 'both'
+              ? palette.fingertipLRingHex
+              : segStroke('fingerL')
+          }
+          strokeWidth={
+            activeLaserSide === 'L' || activeLaserSide === 'both' ? 2.1 : segStrokeWidth('fingerL')
+          }
           data-finger-laser-active={activeLaserSide === 'L' || activeLaserSide === 'both' ? 'true' : undefined}
           {...bindSegment('fingerL')}
         >
@@ -1344,8 +1406,8 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               cx="1405"
               cy="688"
               r="5.5"
-              fill="#ECFDF5"
-              stroke="#4ADE80"
+              fill={palette.fingertipLCapHex}
+              stroke={palette.fingertipLRingHex}
               strokeWidth="2"
               pointerEvents="none"
               vectorEffect="non-scaling-stroke"
@@ -1354,7 +1416,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.thumbL)}
-          fill={thumbBaseHex}
+          fill={thumbFillL}
           stroke={segStroke('thumbL')}
           strokeWidth={segStrokeWidth('thumbL')}
           {...bindSegment('thumbL')}
@@ -1487,11 +1549,29 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
         <g
           transform={toMatrixAttr(svgMatrices.lip)}
-          fill={hasFireball ? 'url(#bitruvius-faceplate-fireball-grad)' : faceplateCharge.chargeIntensity > 0.005 ? faceplateCharge.fillHex : faceFill}
-          stroke={hasFireball ? '#F97316' : faceplateCharge.chargeIntensity > 0.005 ? faceplateCharge.rimHex : segStroke('lip')}
+          fill={
+            hasFireball && !greyscaleMode
+              ? 'url(#bitruvius-faceplate-fireball-grad)'
+              : greyscaleMode
+              ? faceFill
+              : faceplateCharge.chargeIntensity > 0.005
+              ? faceplateCharge.fillHex
+              : faceFill
+          }
+          stroke={
+            hasFireball && !greyscaleMode
+              ? '#F97316'
+              : greyscaleMode
+              ? palette.faceplateRimHex ?? segStroke('lip')
+              : faceplateCharge.chargeIntensity > 0.005
+              ? faceplateCharge.rimHex
+              : segStroke('lip')
+          }
           strokeWidth={
             hasFireball
               ? 2.6
+              : greyscaleMode
+              ? Math.max(segStrokeWidth('lip'), palette.faceplateIsFullSat ? 2.4 : 1.7)
               : faceplateCharge.chargeIntensity > 0.005
               ? Math.max(segStrokeWidth('lip'), 1.5 + faceplateCharge.chargeIntensity * 1.6)
               : segStrokeWidth('lip')
@@ -1503,16 +1583,16 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             cx="824"
             cy="540"
             r={38}
-            fill={darkMode ? '#34D399' : '#8B5CF6'}
-            fillOpacity={darkMode ? 0.32 : 0.40}
-            filter="url(#bitruvius-ink-bleed)"
+            fill={palette.faceplateBackGlowHex}
+            fillOpacity={darkMode ? 0.34 : 0.40}
+            filter={isMotionActive || suppressHeavyFilter ? undefined : 'url(#bitruvius-ink-bleed)'}
             pointerEvents="none"
             vectorEffect="non-scaling-stroke"
           />
           <circle
             data-shape-id="face-medallion"
             data-faceplate-charge-intensity={faceplateCharge.chargeIntensity.toFixed(3)}
-            data-faceplate-fill-hex={faceplateCharge.fillHex}
+            data-faceplate-fill-hex={greyscaleMode ? palette.faceplateStops[1] : faceplateCharge.fillHex}
             data-faceplate-has-fireball={hasFireball ? 'true' : undefined}
             cx="824"
             cy="540"
@@ -1624,7 +1704,17 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           const isRigid = runtime?.physicsMode === 'rigid';
           const isPinnedTarget = Boolean(armature.pinnedTargets?.[handle.id]);
           const isExplicitPin = isPinnedTarget || (joint.mode === 'PIN' && !joint.spec.locked);
-          const isIK = joint.mode === 'IK';
+          const isIK =
+            joint.mode === 'IK' ||
+            handle.id === 'handR' ||
+            handle.id === 'handL' ||
+            handle.id === 'fingerTipR' ||
+            handle.id === 'fingerTipL' ||
+            handle.id === 'pelvis' ||
+            handle.id === 'footR' ||
+            handle.id === 'footL' ||
+            handle.id === 'toeR' ||
+            handle.id === 'toeL';
           const canDrag =
             !isRigid &&
             (isPinnedTarget ||
@@ -1656,36 +1746,44 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           const isCollarSnapped = collarSnapState === 'snapped';
 
           const baseRingStroke = isExplicitPin
-            ? '#D97706'
+            ? palette.jointPinRingHex
             : isCollarResisting
-            ? '#D97706'
+            ? palette.jointPinRingHex
             : isCollarSnapped
-            ? darkMode
-              ? DARK_MODE_HIGHLIGHT_PURPLE
-              : '#0D9488'
+            ? palette.jointSwivelAccentHex
             : isIK
-            ? darkMode
-              ? DARK_MODE_HIGHLIGHT_PURPLE
-              : '#0D9488'
-            : greenGlow;
+            ? palette.jointIKRingHex
+            : palette.jointFKRingHex;
 
           const ringStroke =
             strainMix > 0
-              ? blendHexColors(greenGlow, strainRed, strainMix)
+              ? blendHexColors(palette.jointFKRingHex, strainRed, strainMix)
+              : handle.id === 'fingerTipR' || handle.id === 'thumbTipR'
+              ? (isIK ? palette.jointIKRingHex : palette.fingertipRRingHex)
+              : handle.id === 'fingerTipL' || handle.id === 'thumbTipL'
+              ? (isIK ? palette.jointIKRingHex : palette.fingertipLRingHex)
+              : handle.id === 'lip' && greyscaleMode && palette.faceplateIsFullSat
+              ? '#E9D5FF'
               : baseRingStroke;
 
           const jointDotFill =
             strainMix > 0
-              ? blendHexColors(greenJoint, strainRed, strainMix)
+              ? blendHexColors(palette.jointFKFillHex, strainRed, strainMix)
               : isExplicitPin
-              ? '#F59E0B'
+              ? palette.jointPinFillHex
               : isCollarSnapped
-              ? darkMode
-                ? DARK_MODE_HIGHLIGHT_PURPLE
-                : '#0D9488'
+              ? palette.jointSwivelAccentHex
               : isCollarResisting
-              ? '#F59E0B'
-              : greenJoint;
+              ? palette.jointPinFillHex
+              : handle.id === 'fingerTipR' || handle.id === 'thumbTipR'
+              ? (isIK ? palette.jointIKFillHex : palette.fingertipRCapHex)
+              : handle.id === 'fingerTipL' || handle.id === 'thumbTipL'
+              ? (isIK ? palette.jointIKFillHex : palette.fingertipLCapHex)
+              : handle.id === 'lip' && (greyscaleMode || darkMode)
+              ? palette.faceplateStops[1]
+              : isIK
+              ? palette.jointIKFillHex
+              : palette.jointFKFillHex;
 
           return (
             <g
@@ -1766,72 +1864,109 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               }}
             >
               <circle r={6.5 * hitRadiusMultiplier} fill="transparent" />
-              {/* Subtle translucent halo on IK/selected/hovered/strained joints */}
-              {(isSelected ||
+              {/* Subtle translucent halo on IK/selected/hovered/strained/greyscale joints */}
+              {(greyscaleMode ||
+                isSelected ||
                 isHovered ||
                 isIK ||
                 isExplicitPin ||
                 isCollarResisting ||
                 isCollarSnapped ||
-                strainMix > 0.05) && (
-                <circle
-                  r={
-                    isSelected
-                      ? 5.2
-                      : strainMix > 0.05
-                      ? 4.7 + strainMix * 1.4
-                      : isCollarSnapped
-                      ? 4.9
-                      : isCollarResisting
-                      ? 4.7
-                      : isHovered
-                      ? 4.6
-                      : 3.7
-                  }
-                  fill="none"
-                  stroke={ringStroke}
-                  strokeOpacity={
-                    strainMix > 0.05
-                      ? 0.56 + strainMix * 0.42
-                      : isSelected
-                      ? 0.82
-                      : isCollarSnapped
-                      ? 0.86
-                      : isCollarResisting
-                      ? 0.55 + (collarResistanceRatio ?? 0) * 0.35
-                      : isHovered
-                      ? 0.68
-                      : 0.48
-                  }
-                  strokeWidth={
-                    strainMix > 0.05 || isSelected || isCollarSnapped
-                      ? 1.35
-                      : isHovered
-                      ? 1.15
-                      : 0.9
-                  }
-                  strokeDasharray={
-                    isExplicitPin || isCollarResisting ? '1.8 1.5' : undefined
-                  }
-                />
-              )}
-              <circle
-                r={isSelected ? 2.4 + highEnergyCharge * 0.65 : 2.05 + highEnergyCharge * 0.55}
-                fill={
-                  highEnergyCharge > 0.05 && strainMix <= 0.05 && !isExplicitPin
-                    ? blendHexColors(jointDotFill, '#4ADE80', highEnergyCharge * 0.65)
-                    : jointDotFill
-                }
-                fillOpacity={
-                  strainMix > 0
-                    ? 0.54 + strainMix * 0.44
-                    : highEnergyCharge > 0.05
-                    ? Math.min(0.98, 0.68 + highEnergyCharge * 0.3)
-                    : isSelected || isHovered || isCollarResisting || isCollarSnapped
-                    ? 0.82
-                    : 0.54
-                }
-              />
+                strainMix > 0.05) && (() => {
+                const haloR = isSelected
+                  ? 5.2
+                  : strainMix > 0.05
+                  ? 4.7 + strainMix * 1.4
+                  : isCollarSnapped
+                  ? 4.9
+                  : isCollarResisting
+                  ? 4.7
+                  : isHovered
+                  ? 4.6
+                  : 3.7;
+                const haloOpacity = strainMix > 0.05
+                  ? 0.56 + strainMix * 0.42
+                  : isSelected
+                  ? 0.88
+                  : isCollarSnapped
+                  ? 0.86
+                  : isCollarResisting
+                  ? 0.55 + (collarResistanceRatio ?? 0) * 0.35
+                  : isHovered
+                  ? 0.78
+                  : greyscaleMode
+                  ? 0.72
+                  : 0.52;
+                const haloWidth = strainMix > 0.05 || isSelected || isCollarSnapped
+                  ? 1.35
+                  : isHovered || greyscaleMode
+                  ? 1.2
+                  : 0.9;
+                const strokeDash = isExplicitPin || isCollarResisting ? '1.8 1.5' : undefined;
+
+                return isIK ? (
+                  <polygon
+                    points={`0,${-haloR} ${haloR},0 0,${haloR} ${-haloR},0`}
+                    fill="none"
+                    stroke={ringStroke}
+                    strokeOpacity={haloOpacity}
+                    strokeWidth={haloWidth}
+                    strokeDasharray={strokeDash}
+                  />
+                ) : (
+                  <circle
+                    r={haloR}
+                    fill="none"
+                    stroke={ringStroke}
+                    strokeOpacity={haloOpacity}
+                    strokeWidth={haloWidth}
+                    strokeDasharray={strokeDash}
+                  />
+                );
+              })()}
+              {(() => {
+                const dotR = isSelected
+                  ? 2.4 + highEnergyCharge * 0.65
+                  : 2.05 + highEnergyCharge * 0.55;
+                const fillCol = highEnergyCharge > 0.05 && strainMix <= 0.05 && !isExplicitPin
+                  ? blendHexColors(
+                      jointDotFill,
+                      greyscaleMode ? desaturateHex('#4ADE80', 0.62) : '#4ADE80',
+                      highEnergyCharge * 0.65
+                    )
+                  : jointDotFill;
+                const fillOp = strainMix > 0
+                  ? 0.54 + strainMix * 0.44
+                  : highEnergyCharge > 0.05
+                  ? Math.min(0.98, 0.68 + highEnergyCharge * 0.3)
+                  : greyscaleMode
+                  ? 0.95
+                  : isSelected || isHovered || isCollarResisting || isCollarSnapped
+                  ? 0.9
+                  : darkMode
+                  ? 0.84
+                  : 0.6;
+                const outerStroke = greyscaleMode ? palette.jointOuterStrokeHex ?? undefined : undefined;
+                const outerStrokeW = greyscaleMode ? 0.85 : 0;
+
+                return isIK ? (
+                  <polygon
+                    points={`0,${-dotR} ${dotR},0 0,${dotR} ${-dotR},0`}
+                    fill={fillCol}
+                    stroke={outerStroke}
+                    strokeWidth={outerStrokeW}
+                    fillOpacity={fillOp}
+                  />
+                ) : (
+                  <circle
+                    r={dotR}
+                    fill={fillCol}
+                    stroke={outerStroke}
+                    strokeWidth={outerStrokeW}
+                    fillOpacity={fillOp}
+                  />
+                );
+              })()}
               {isPinnedTarget && (
                 <path
                   d="M -2.6 0 H 2.6 M 0 -2.6 V 2.6"
@@ -1864,7 +1999,6 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           const pressure =
             sepDist > 1e-3 ? Math.max(0, Math.min(1, sepDist / maxSepPx)) : 0;
           const tensionMix = pressure > 0 ? Math.min(1, Math.pow(pressure, 0.72)) : 0;
-          const strainRed = darkMode ? DARK_MODE_COOL_CRIMSON : REPO_STRAIN_CRIMSON;
           const x = (thorax.x + neck.x) / 2;
           const y = (thorax.y + neck.y) / 2;
           return (
@@ -1976,9 +2110,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         {false && armSwivelHandles.map((sw) => {
           const isReversed = sw.reverseFactor < 0;
           const accent = isReversed
-            ? darkMode
-              ? DARK_MODE_HIGHLIGHT_PURPLE
-              : '#0D9488'
+            ? palette.jointSwivelAccentHex
             : greenGlow;
           return (
             <g
@@ -2083,7 +2215,15 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                   </g>
                   <g
                     transform={toMatrixAttr(fingerMatrix)}
-                    fill={bodyFill}
+                    fill={
+                      activeLaserSide === side || activeLaserSide === 'both'
+                        ? pencilMode
+                          ? getPencilPaletteForSide(side)[0]
+                          : side === 'R'
+                          ? palette.fingertipRCapHex
+                          : palette.fingertipLCapHex
+                        : bodyFill
+                    }
                     stroke={segStroke(fingerId)}
                     strokeWidth={segStrokeWidth(fingerId)}
                     strokeOpacity={segStrokeOpacity(fingerId)}
@@ -2099,6 +2239,56 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             })}
           </g>
         )}
+
+        {/* Selective full-saturation fingertip beacons (drawn above front hand overlay) */}
+        <g data-fingertip-highlights="true" pointerEvents="none">
+          {([
+            {
+              id: 'fingerTipR' as JointId,
+              side: 'R' as const,
+              fullSat: palette.fingertipRFullSat,
+              capHex: palette.fingertipRCapHex,
+              ringHex: palette.fingertipRRingHex,
+            },
+            {
+              id: 'fingerTipL' as JointId,
+              side: 'L' as const,
+              fullSat: palette.fingertipLFullSat,
+              capHex: palette.fingertipLCapHex,
+              ringHex: palette.fingertipLRingHex,
+            },
+          ] as const).map((tip) => {
+            const pt = computedJoints[tip.id];
+            const showBeacon = tip.fullSat || pencilMode || greyscaleMode;
+            if (!showBeacon) return null;
+            return (
+              <g
+                key={tip.id}
+                data-fingertip-beacon={tip.side}
+                data-fingertip-full-sat={tip.fullSat ? 'true' : 'false'}
+                transform={`translate(${pt.x.toFixed(2)}, ${pt.y.toFixed(2)}) scale(${1 / zoom})`}
+              >
+                {tip.fullSat && (
+                  <circle
+                    r={6.2}
+                    fill="none"
+                    stroke={tip.ringHex}
+                    strokeOpacity={0.85}
+                    strokeWidth={1.35}
+                  />
+                )}
+                <circle
+                  r={tip.fullSat ? 3.2 : 2.2}
+                  fill={tip.capHex}
+                  fillOpacity={tip.fullSat ? 0.96 : 0.65}
+                  stroke={tip.ringHex}
+                  strokeWidth={tip.fullSat ? 1.0 : 0.6}
+                  strokeOpacity={tip.fullSat ? 0.9 : 0.45}
+                />
+              </g>
+            );
+          })}
+        </g>
       </g>
     </g>
   );

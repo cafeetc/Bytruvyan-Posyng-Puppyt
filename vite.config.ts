@@ -3,12 +3,19 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {viteSingleFile} from 'vite-plugin-singlefile';
 
 export default defineConfig(() => {
   return {
+    base: './',
+    build: {
+      assetsInlineLimit: 100000000,
+      cssCodeSplit: false,
+    },
     plugins: [
       react(),
       tailwindcss(),
+      viteSingleFile(),
       {
         name: 'local-taffy-report',
         configureServer(server) {

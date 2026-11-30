@@ -1101,7 +1101,7 @@ export function computeBouncingFireballFrame(
 }
 
 export const RECOIL_TOTAL_FRAMES = 6;
-export const RECOIL_FRAME_DURATION_MS = 80;
+export const RECOIL_FRAME_DURATION_MS = Math.round(2 * PROJECT_FRAME_MS);
 
 export interface FigureRecoilFrame {
   frameNumber: 1 | 2 | 3 | 4 | 5 | 6;
@@ -1302,7 +1302,7 @@ export function computeFigureRecoilFrame(
 }
 
 export const FACE_CANNON_TOTAL_FRAMES = 5;
-export const FACE_CANNON_FRAME_DURATION_MS = 68;
+export const FACE_CANNON_FRAME_DURATION_MS = Math.round(2 * PROJECT_FRAME_MS);
 
 export interface FaceCannonRecoilFrame {
   frameNumber: 1 | 2 | 3 | 4 | 5;
