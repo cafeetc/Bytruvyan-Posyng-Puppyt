@@ -49,12 +49,11 @@ export function JourneyOverlay({ session }: { session: PuppetSession }) {
 }
 
 export function PuppetControls({ session, onStart, onExit, onReset }: { session: PuppetSession; onStart: () => void; onExit: () => void; onReset: () => void }) {
-  return <div className="absolute left-3 top-14 z-20 max-w-[min(44rem,95%)] rounded-sm bg-[#14091C]/95 px-3 py-2 text-[#FAF6FF] font-vera text-[11px]" data-puppet-controls>
+  return <div className="w-full border-t border-white/10 pt-1 text-[#FAF6FF] font-vera text-[11px]" data-puppet-controls>
     <div className="flex flex-wrap gap-x-3 gap-y-2 items-center">
       {session.stage === 'off' ? <button data-testid="button-tutorial" onClick={onStart}>Tutorial</button> : <button data-testid="button-exit-tutorial" onClick={onExit}>Exit tutorial</button>}
       <button data-testid="button-undo" onClick={() => session.undoPose()}>Undo</button>
       <button onClick={() => session.redoPose()}>Redo</button>
-      <button data-testid="button-snapback" aria-pressed={session.snapback} onClick={() => session.toggleSnapback()}>Snapback {session.snapback ? 'ON' : 'OFF'}</button>
       <button data-testid="button-pin" onClick={() => session.togglePin()} title="DOUBLE-CLICK ANY JOINT TO PIN IT. DOUBLE-CLICK AGAIN TO RELEASE.">Pin · {session.selected}</button>
       <button data-testid="button-return" aria-pressed={session.spaceAction === 'return'} onClick={() => { session.arm('return'); session.returnToAnchor(session.selected); }}>Return</button>
       {session.hasPencyl && <button data-testid="button-draw" aria-pressed={session.spaceAction === 'draw'} onClick={() => session.arm('draw')}>Draw · {session.drawing ? 'ON' : 'SPACE'}</button>}

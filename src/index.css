@@ -132,8 +132,7 @@
 }
 
 .studio-header {
-  min-height: 54px;
-  padding-inline: clamp(14px, 2.3vw, 34px);
+  /* height and horizontal padding handled responsively in App.tsx */
 }
 
 .studio-footer {
@@ -175,16 +174,30 @@
   outline-offset: 2px;
 }
 
+.studio-header,
+.studio-footer,
+.studio-menu-surface {
+  transition: filter 220ms ease-out;
+}
+
+.pose-studio[data-greyscale-mode="true"] .studio-header,
+.pose-studio[data-greyscale-mode="true"] .studio-footer,
+.pose-studio[data-greyscale-mode="true"] .studio-menu-surface {
+  filter: grayscale(1) contrast(1.06);
+}
+
+.pose-studio[data-greyscale-mode="false"] .studio-header,
+.pose-studio[data-greyscale-mode="false"] .studio-footer,
+.pose-studio[data-greyscale-mode="false"] .studio-menu-surface {
+  filter: saturate(calc(0.48 - 0.34 * var(--studio-color-activation, 0)))
+    brightness(calc(1.08 + 0.14 * var(--studio-color-activation, 0)));
+}
+
 [data-stage-viewport="true"] {
   background-color: #c9c2b9;
 }
 
 @media (max-width: 640px) {
-  .studio-header {
-    min-height: 48px;
-    padding-inline: 10px;
-  }
-
   .studio-footer {
     min-height: 42px;
     padding-inline: 10px;
@@ -436,4 +449,24 @@
 
 [data-stage-viewport="true"][data-dark-mode="true"]::after {
   border-color: rgba(225, 211, 235, 0.45);
+}
+
+/* Keep the local posing overlays interactive in the AI Studio layout. */
+.pose-studio[data-greyscale-mode="true"] [data-stage-viewport="true"] {
+  filter: grayscale(1);
+}
+
+.pose-first-drag {
+  clip-path: inset(0);
+  transition: clip-path 280ms steps(18, end);
+}
+
+.pose-first-drag-erased {
+  clip-path: inset(0 100% 0 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pose-first-drag {
+    transition: none;
+  }
 }

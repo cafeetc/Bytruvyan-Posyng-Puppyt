@@ -157,7 +157,9 @@ export default function App() {
   );
   const introStageRef = useRef<IntroStage>(introStage);
   introStageRef.current = introStage;
-  const [showQuickGuide, setShowQuickGuide] = useState(true);
+  const [greyscaleMode, setGreyscaleMode] = useState(false);
+  const [hasDragged, setHasDragged] = useState(false);
+  const firstDrag = useRef<{ id: number; x: number; y: number } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement | null>(null);
   const helpPanelRef = useRef<HTMLElement | null>(null);
@@ -223,7 +225,7 @@ export default function App() {
   const [fingerLaserVisual, setFingerLaserVisual] = useState<FingerLaserVisualState | null>(null);
   const [recoilFrame, setRecoilFrame] = useState(0);
   const [showDualLaserCalibration, setShowDualLaserCalibration] = useState(false);
-  const [snapback, setSnapback] = useState(true);
+  const snapback = session.snapback;
   const snapbackRef = useRef(snapback);
   snapbackRef.current = snapback;
   const poseFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1656,15 +1658,15 @@ export default function App() {
   }, [session.stage, engine]);
 
   return (
-    <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden">
+    <div className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden" data-greyscale-mode={greyscaleMode}>
       {/* Top Control Bar — Hidden during initial intro, slides down when welcomed */}
       <header
         data-chrome-visible={showChrome ? 'true' : 'false'}
         aria-hidden={!showChrome}
-        className={`studio-header px-3 sm:px-6 border-b flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20 overflow-hidden transition-all duration-500 ease-out ${
+        className={`studio-header px-2.5 sm:px-5 border-b flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0 z-20 transition-all duration-500 ease-out ${
           showChrome
-            ? 'h-10 border-b opacity-100 translate-y-0'
-            : 'h-0 border-b-0 opacity-0 -translate-y-full pointer-events-none'
+            ? 'min-h-[46px] py-1.5 border-b opacity-100 translate-y-0'
+            : 'h-0 min-h-0 py-0 border-b-0 opacity-0 -translate-y-full pointer-events-none overflow-hidden'
         }`}
       >
         <div className="flex items-center gap-2.5 shrink-0 min-w-0">
@@ -1679,16 +1681,16 @@ export default function App() {
             className="studio-wordmark font-typewriter font-bold text-xs sm:text-base text-[#F4EFF9] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#D8B4FE]"
           >
             <span className="studio-seal" aria-hidden="true"><span>B</span></span>
-            <span>BITRUVIUS</span>
+            <span>BYTRUVYUS</span>
           </a>
-          {pyrsonName && (
+          {pyrsonName && pyrsonName.toLowerCase() !== 'bytruvyus' && (
             <span className="font-typewriter text-xs sm:text-sm text-[#D8B4FE] truncate">
               · {pyrsonName}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="hidden lg:flex items-center gap-2 mr-2 font-vera text-[9px] tracking-[0.18em] text-[#9F8EAA]">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#79B98B]" />
             ARCHIVE PLATE / 22
@@ -1761,7 +1763,7 @@ export default function App() {
             type="button"
             aria-pressed={snapback}
             data-testid="button-toggle-snapback"
-            onClick={() => setSnapback((prev) => !prev)}
+            onClick={() => session.toggleSnapback()}
             title="Toggle elastic snapback to T-Pose on release"
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               snapback
@@ -1795,6 +1797,12 @@ export default function App() {
           </button>
 
 
+
+          <button type="button" aria-pressed={greyscaleMode}
+            onClick={() => setGreyscaleMode(value => !value)}
+            className="studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold border border-[#EBE0F5]/20 text-[#EFEAF4] aria-pressed:border-[#6EE7B7]">
+            Greyscale
+          </button>
 
           <button
             type="button"
@@ -1837,10 +1845,31 @@ export default function App() {
             <span>Guide</span>
           </button>
         </div>
+        <PuppetControls session={session}
+          onStart={() => { cancelPoseTransition(); session.startJourney(); }}
+          onExit={() => { cancelPoseTransition(); session.exitJourney(); }}
+          onReset={() => { cancelPoseTransition(); preservedPoseRef.current = null; preservedReleaseRef.current = null; session.fullReset(); }} />
       </header>
 
       {/* Primary Interactive Posing Canvas */}
-      <main className="flex-1 w-full min-w-0 min-h-0 flex flex-col relative">
+      <main className="flex-1 w-full min-w-0 min-h-0 flex flex-col relative"
+        onPointerDownCapture={event => {
+          if (!hasDragged && event.isTrusted && event.button === 0 &&
+              (event.target as Element).closest('[data-world-canvas]')) {
+            firstDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          }
+        }}
+        onPointerMoveCapture={event => {
+          const start = firstDrag.current;
+          if (start?.id === event.pointerId && (event.buttons & 1) &&
+              Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4) {
+            firstDrag.current = null;
+            setHasDragged(true);
+          }
+        }}
+        onPointerUpCapture={() => { firstDrag.current = null; }}
+        onPointerCancelCapture={() => { firstDrag.current = null; }}
+      >
         <BookStageCanvas
           pageId={pageId}
           grid={DEFAULT_GRID}
@@ -1884,12 +1913,17 @@ export default function App() {
           dualLaserVisual={dualLaserVisual}
           transitionTelemetry={transitionTelemetry}
           suppressHeavyFilter={introStage !== 'complete' || Boolean(energyBurstVisual?.active)}
-          worldOverlay={<JourneyOverlay session={session} />}
+          worldOverlay={<>
+            <JourneyOverlay session={session} />
+            {session.stage === 'off' && (
+              <g pointerEvents="none" transform={`translate(${(computedJoints.footL.x + computedJoints.footR.x) / 2}, ${Math.max(computedJoints.footL.y, computedJoints.footR.y, computedJoints.toeL.y, computedJoints.toeR.y) + 18 / camera.zoom}) scale(${1 / camera.zoom})`}>
+                <text textAnchor="middle" className={`pose-first-drag font-vera text-xs ${hasDragged ? 'pose-first-drag-erased' : ''}`}
+                  aria-hidden={hasDragged || undefined} fill={darkMode ? '#F4EFF9' : '#301A3C'}>Drag joints to pose</text>
+              </g>
+            )}
+          </>}
         />
-        <PuppetControls session={session}
-          onStart={() => { cancelPoseTransition(); session.startJourney(); }}
-          onExit={() => { cancelPoseTransition(); session.exitJourney(); }}
-          onReset={() => { cancelPoseTransition(); preservedPoseRef.current = null; preservedReleaseRef.current = null; session.fullReset(); }} />
+
 
 
         {showChrome && showHelp && (
@@ -1951,99 +1985,15 @@ export default function App() {
           </aside>
         )}
 
-        {session.stage === 'off' && showQuickGuide && !showHelp && (
-          <div
-            data-testid="quick-help-banner"
-            className="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] rounded-[2px] border border-[#EBE0F5]/30 bg-[#14091C]/92 text-[#FAF6FF] px-3.5 py-2 flex items-center gap-3 shadow-md"
-          >
-            <span className="font-vera text-[11.5px] text-[#F4EFF9] truncate">
-              <strong className="text-[#6EE7B7]">Guide:</strong> Drag joints to pose · Drag faceplate for spotlight · Drag thumb joints to rotate · Shift · FK
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowHelp(true)}
-              className="font-vera text-[11px] font-bold text-[#6EE7B7] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Full guide
-            </button>
-            <button
-              type="button"
-              aria-label="Dismiss quick guide"
-              onClick={() => setShowQuickGuide(false)}
-              className="p-0.5 text-[#D9CBE8] hover:text-white cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-        <div aria-label="Pose JSON controls" role="group" className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,96%)] flex flex-nowrap overflow-x-auto items-center gap-1 rounded-sm bg-[#14091C]/95 px-2 py-1 text-[11px] text-[#FAF6FF]">
-          <label htmlFor="pose-json">JSON</label>
-          <textarea id="pose-json" ref={jsonField} rows={1} wrap="off" spellCheck={false}
-            className="h-6 min-w-20 flex-1 resize-none overflow-hidden whitespace-nowrap rounded-sm bg-[#302238] px-1.5 py-0.5 font-mono text-[11px] leading-5 text-[#FAF6FF]"
-            value={liveJSON}
-            onFocus={e => {
-              jsonFocusSnapshotRef.current = e.currentTarget.value;
-              setJsonDraft(e.currentTarget.value);
-              e.currentTarget.select();
-            }}
-            onBlur={() => {
-              if (
-                jsonDraft !== null &&
-                jsonFocusSnapshotRef.current !== null &&
-                jsonDraft === jsonFocusSnapshotRef.current
-              ) {
-                setJsonDraft(null);
-              }
-              jsonFocusSnapshotRef.current = null;
-            }}
-            onChange={e => { setJsonDraft(e.target.value); setJsonNotice(''); }}
-          />
-          <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#6EE7B7]" onClick={async () => {
-            try { await navigator.clipboard.writeText(liveJSON); setJsonNotice('Copied'); }
-            catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Use Ctrl/Cmd+C'); }
-          }}>Copy</button>
-          <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#6EE7B7]" onClick={async () => {
-            try { setJsonDraft(await navigator.clipboard.readText()); setJsonNotice('Ready to apply'); }
-            catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Paste into the field'); }
-          }}>Paste</button>
-          {jsonDraft !== null && <>
-            <button type="button" className="shrink-0 cursor-pointer px-1 text-[#6EE7B7] hover:underline" onClick={() => {
-              try { applyPoseText(jsonDraft); setJsonDraft(null); setJsonNotice('Applied'); }
-              catch { setJsonNotice('Invalid pose JSON'); }
-            }}>Apply</button>
-            <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#D8B4FE]" onClick={() => { setJsonDraft(null); setJsonNotice(''); }}>Live</button>
-          </>}
-          <button
-            type="button"
-            onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
-            title="Export versioned Bitruvius JSON pose"
-            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
-          >Save</button>
-          <button
-            type="button"
-            onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
-            title="Export Lottie-compatible pose timeline"
-            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
-          >Lottie</button>
-          <button
-            type="button"
-            onClick={() => poseFileInputRef.current?.click()}
-            title="Import a Bitruvius JSON pose"
-            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
-          >Load</button>
-          <TaffyEngine readPose={readTaffyPose} />
-          <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
-          <span role="status">{jsonNotice}</span>
-        </div>
       </main>
 
       {/* Bottom Coordinate & Camera Bar — Hidden during initial intro, slides in when welcomed */}
       <footer
         data-chrome-visible={showChrome ? 'true' : 'false'}
         aria-hidden={!showChrome}
-        className={`studio-footer px-3 sm:px-6 border-t flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20 text-[11px] overflow-hidden transition-all duration-500 ease-out ${
+        className={`studio-footer px-3 sm:px-6 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 shrink-0 z-20 text-[11px] overflow-hidden transition-all duration-500 ease-out ${
           showChrome
-            ? 'h-9 border-t opacity-100 translate-y-0'
+            ? 'min-h-9 py-1 border-t opacity-100 translate-y-0'
             : 'h-0 border-t-0 opacity-0 translate-y-full pointer-events-none'
         }`}
       >
@@ -2106,6 +2056,65 @@ export default function App() {
             <Maximize2 className="w-3 h-3" />
             <span>Fit</span>
           </button>
+        </div>
+        <div aria-label="Pose JSON controls" role="group" className="studio-menu-surface min-w-0 flex-[1_1_22rem] flex flex-nowrap overflow-x-auto items-center gap-1 rounded-sm px-2 py-1 text-[11px] text-[#FAF6FF]">
+          <label htmlFor="pose-json">JSON</label>
+          <textarea id="pose-json" ref={jsonField} rows={1} wrap="off" spellCheck={false}
+            className="h-6 min-w-20 flex-1 resize-none overflow-hidden whitespace-nowrap rounded-sm bg-[#302238] px-1.5 py-0.5 font-mono text-[11px] leading-5 text-[#FAF6FF]"
+            value={liveJSON}
+            onFocus={e => {
+              jsonFocusSnapshotRef.current = e.currentTarget.value;
+              setJsonDraft(e.currentTarget.value);
+              e.currentTarget.select();
+            }}
+            onBlur={() => {
+              if (
+                jsonDraft !== null &&
+                jsonFocusSnapshotRef.current !== null &&
+                jsonDraft === jsonFocusSnapshotRef.current
+              ) {
+                setJsonDraft(null);
+              }
+              jsonFocusSnapshotRef.current = null;
+            }}
+            onChange={e => { setJsonDraft(e.target.value); setJsonNotice(''); }}
+          />
+          <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#6EE7B7]" onClick={async () => {
+            try { await navigator.clipboard.writeText(liveJSON); setJsonNotice('Copied'); }
+            catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Use Ctrl/Cmd+C'); }
+          }}>Copy</button>
+          <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#6EE7B7]" onClick={async () => {
+            try { setJsonDraft(await navigator.clipboard.readText()); setJsonNotice('Ready to apply'); }
+            catch { jsonField.current?.focus(); jsonField.current?.select(); setJsonNotice('Paste into the field'); }
+          }}>Paste</button>
+          {jsonDraft !== null && <>
+            <button type="button" className="shrink-0 cursor-pointer px-1 text-[#6EE7B7] hover:underline" onClick={() => {
+              try { applyPoseText(jsonDraft); setJsonDraft(null); setJsonNotice('Applied'); }
+              catch { setJsonNotice('Invalid pose JSON'); }
+            }}>Apply</button>
+            <button type="button" className="shrink-0 cursor-pointer px-1 hover:text-[#D8B4FE]" onClick={() => { setJsonDraft(null); setJsonNotice(''); }}>Live</button>
+          </>}
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.json', serializePose(engine.getArmature()))}
+            title="Export versioned Bitruvius JSON pose"
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
+          >Save</button>
+          <button
+            type="button"
+            onClick={() => downloadText('bitruvius-pose.lottie.json', serializeLottiePose(engine.getArmature()))}
+            title="Export Lottie-compatible pose timeline"
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
+          >Lottie</button>
+          <button
+            type="button"
+            onClick={() => poseFileInputRef.current?.click()}
+            title="Import a Bitruvius JSON pose"
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
+          >Load</button>
+          <TaffyEngine readPose={readTaffyPose} />
+          <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
+          <span role="status">{jsonNotice}</span>
         </div>
       </footer>
     </div>
