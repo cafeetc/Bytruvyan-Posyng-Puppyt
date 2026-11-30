@@ -44,9 +44,9 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
   const vignetteStrength = darkMode ? 0.24 : isHardCover ? 0.34 : 0.14;
   const filterId = darkMode ? 'scan-border-rim-white' : 'scan-border-rim';
 
-  const outerRimH = e * 0.22;
-  const boardStepH = e * 0.29;
-  const mountBevelH = e * 0.37;
+  const outerRimH = e * 0.32;
+  const boardStepH = e * 0.66;
+  const mountBevelH = e; // Exactly e so top and side borders meet seamlessly with zero gap
   const sideSpanH = layout.vh;
   const leftSlice = layout.slices.find((s) => s.id === 'edge-left');
   const rightSlice = layout.slices.find((s) => s.id === 'edge-right');
@@ -58,7 +58,7 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
       data-border-color={darkMode ? 'white' : 'ink'}
       data-border-corner={c.toFixed(1)}
       data-border-edge={e.toFixed(1)}
-      data-border-top-bottom="flat"
+      data-border-top-bottom="seamless"
       className="pointer-events-none absolute inset-0 overflow-hidden z-[10]"
       style={{
         boxShadow: `inset 0 0 0 2px ${
@@ -81,7 +81,7 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
         }}
       />
 
-      {/* Symmetrical back-cover border adapted to exact vw x vh (flat top & bottom edges) */}
+      {/* Symmetrical back-cover border adapted to exact vw x vh (seamless top & bottom edges) */}
       <svg
         className="absolute inset-0 w-full h-full block"
         viewBox={`0 0 ${layout.vw} ${layout.vh}`}
@@ -115,7 +115,7 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
         </defs>
 
         <g opacity={borderOpacity * rimAlpha} filter={`url(#${filterId})`}>
-          {/* Side edges extend under the flattened rails so their ends stay cleanly covered. */}
+          {/* Side edges extend full vertical span */}
           {[leftSlice, rightSlice].map((slice) => {
             if (!slice || sideSpanH <= 0) return null;
             const scaleX = slice.flipX ? -1 : 1;
@@ -156,44 +156,44 @@ export const ScanBorderLayer: React.FC<ScanBorderLayerProps> = React.memo(({
             );
           })}
 
-          {/* Flattened top border (mounted straight onto the back cover) */}
+          {/* Seamless top border meeting side borders flush down to y = e with no gaps */}
           <rect x={0} y={0} width={layout.vw} height={outerRimH} fill="#1B1B1B" />
           <rect
-            x={outerRimH}
+            x={0}
             y={outerRimH}
-            width={Math.max(0, layout.vw - outerRimH * 2)}
+            width={layout.vw}
             height={Math.max(0, boardStepH - outerRimH)}
             fill="#3C3C3C"
           />
           <rect
-            x={boardStepH}
+            x={0}
             y={boardStepH}
-            width={Math.max(0, layout.vw - boardStepH * 2)}
+            width={layout.vw}
             height={Math.max(0, mountBevelH - boardStepH)}
             fill="#8A8A8A"
           />
 
-          {/* Flattened bottom border (mounted straight onto the back cover) */}
+          {/* Seamless bottom border meeting side borders flush up to y = layout.vh - e with no gaps */}
+          <rect
+            x={0}
+            y={layout.vh - mountBevelH}
+            width={layout.vw}
+            height={Math.max(0, mountBevelH - boardStepH)}
+            fill="#8A8A8A"
+          />
+          <rect
+            x={0}
+            y={layout.vh - boardStepH}
+            width={layout.vw}
+            height={Math.max(0, boardStepH - outerRimH)}
+            fill="#3C3C3C"
+          />
           <rect
             x={0}
             y={layout.vh - outerRimH}
             width={layout.vw}
             height={outerRimH}
             fill="#1B1B1B"
-          />
-          <rect
-            x={outerRimH}
-            y={layout.vh - boardStepH}
-            width={Math.max(0, layout.vw - outerRimH * 2)}
-            height={Math.max(0, boardStepH - outerRimH)}
-            fill="#3C3C3C"
-          />
-          <rect
-            x={boardStepH}
-            y={layout.vh - mountBevelH}
-            width={Math.max(0, layout.vw - boardStepH * 2)}
-            height={Math.max(0, mountBevelH - boardStepH)}
-            fill="#8A8A8A"
           />
         </g>
 

@@ -97,20 +97,33 @@ import { DigitalMannequin } from './DigitalMannequin';
 import { ScanBorderLayer } from './ScanBorderLayer';
 import { resolveMannequinPalette } from '../utils/colorPalette';
 import {
+  BOLD_LASER_VISION_STROKE_WIDTH,
+  PENCIL_LASER_VISION_STOPS,
   PencilStroke,
+  STANDARD_PENCIL_STROKE_WIDTH,
   appendPencilPoint,
   buildStrokePathD,
   getPencilPaletteForSide,
   hasLaserLeftHand,
   resolvePencilDisplayStops,
+  resolvePlacedStrokeColor,
+  shouldRenderPencilLines,
 } from '../utils/pencilStrokes';
 import {
-  REVOLVER_HAMMER_NOTCHES_DEG,
+  GOLDEN_RATIO_INV,
+  GUN_SMOKE_DURATION_MS,
+  GunSmokeParticle,
   HandInertiaState,
+  InkBulletsState,
+  REVOLVER_HAMMER_NOTCHES_DEG,
+  computeGoldenScreenAnchor,
   computeNextHammerClickAction,
   computeRevolverHammerAngle,
+  consumeInkBullet,
+  createGunSmokeCloud,
   getThumbCockedDeg,
   isThumbEligibleForFingerGunHammer,
+  stepGunSmokeCloud,
   stepHandHammerInertia,
 } from '../utils/fingerGuns';
 
@@ -163,7 +176,10 @@ export interface BookStageCanvasProps {
   darkMode: boolean;
   greyscaleMode?: boolean;
   pencilMode?: boolean;
+  pencilLinesPinned?: boolean;
   fingerGunsMode?: boolean;
+  inkBullets?: InkBulletsState;
+  onInkBulletsChange?: React.Dispatch<React.SetStateAction<InkBulletsState>>;
   pencilStrokes?: readonly PencilStroke[];
   onPencilStrokesChange?: React.Dispatch<React.SetStateAction<PencilStroke[]>>;
   zoom: number;
@@ -396,7 +412,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   darkMode,
   greyscaleMode = false,
   pencilMode = false,
+  pencilLinesPinned = false,
   fingerGunsMode = false,
+  inkBullets,
+  onInkBulletsChange,
   pencilStrokes = [],
   onPencilStrokesChange,
   zoom,

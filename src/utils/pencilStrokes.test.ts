@@ -13,7 +13,9 @@ import {
   hasLaserLeftHand,
   loadPencilStrokes,
   parsePencilStrokes,
+  resolvePlacedStrokeColor,
   savePencilStrokes,
+  shouldRenderPencilLines,
   type PencilStroke,
 } from './pencilStrokes';
 
@@ -46,7 +48,36 @@ test('appendPencilPoint creates, deduplicates sub-step points, and formats SVG p
   strokes = appendPencilPoint(strokes, 'stroke-1', 'R', { x: 120, y: 220 }, 3, 1010);
   assert.equal(strokes[0].points.length, 2);
   assert.equal(buildStrokePathD(strokes[0].points), 'M 100.00 200.00 L 120.00 220.00');
+
+  // Face laser vision creates bold stroke (5.4px)
+  let faceStrokes: PencilStroke[] = [];
+  faceStrokes = appendPencilPoint(faceStrokes, 'face-1', 'face', { x: 50, y: 50 }, 3, 1020);
+  assert.equal(faceStrokes[0].side, 'face');
+  assert.equal(faceStrokes[0].isBold, true);
+  assert.equal(faceStrokes[0].strokeWidth, 5.4);
 });
+
+test('pencil lines visibility gates to pencilMode active unless pinned with shift', () => {
+  assert.equal(shouldRenderPencilLines({ pencilMode: true }), true);
+  assert.equal(shouldRenderPencilLines({ pencilMode: false }), false);
+  assert.equal(shouldRenderPencilLines({ pencilMode: false, pinnedLinesVisible: false }), false);
+  // Shift+off workaround keeps lines visible on screen
+  assert.equal(shouldRenderPencilLines({ pencilMode: false, pinnedLinesVisible: true }), true);
+});
+
+test('standard pencil lines are half as thick (1.8px) while laser vision bold lines are 5.4px', () => {
+  const std = appendPencilPoint([], 's1', 'R', { x: 0, y: 0 });
+  assert.equal(std[0].strokeWidth, 1.8);
+  const bold = appendPencilPoint([], 'b1', 'face', { x: 0, y: 0 });
+  assert.equal(bold[0].strokeWidth, 5.4);
+});
+
+test('placed pencil lines normalize to dark purple (R) and dark green (L) instead of gradient', () => {
+  assert.equal(resolvePlacedStrokeColor('R', false), '#3B0764');
+  assert.equal(resolvePlacedStrokeColor('L', false), '#14532D');
+  assert.equal(resolvePlacedStrokeColor('face', false), '#3B0764');
+});
+
 
 test('Pencil strokes persist across save/load roundtrips and reject corrupt payloads', () => {
   const memory = new Map<string, string>();

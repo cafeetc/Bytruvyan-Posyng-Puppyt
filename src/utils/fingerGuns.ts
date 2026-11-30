@@ -323,6 +323,7 @@ export function stepHandHammerInertia(
  */
 export function computeGoldenScreenAnchor(options: {
   fingerTipWorld: Point2D;
+  aimDir?: Point2D;
   screenWorldBounds: {
     left: number;
     right: number;
@@ -334,50 +335,128 @@ export function computeGoldenScreenAnchor(options: {
   nearestBoundary: Point2D;
   boundaryKind: 'side' | 'corner';
 } {
-  const { fingerTipWorld, screenWorldBounds } = options;
+  const { fingerTipWorld, aimDir, screenWorldBounds } = options;
   const { left, right, top, bottom } = screenWorldBounds;
-  const clampX = Math.max(left, Math.min(right, fingerTipWorld.x));
-  const clampY = Math.max(top, Math.min(bottom, fingerTipWorld.y));
+  const fx = fingerTipWorld.x;
+  const fy = fingerTipWorld.y;
 
-  const sideCandidates: Array<{ point: Point2D; kind: 'side' | 'corner' }> = [
-    { point: { x: left, y: clampY }, kind: 'side' },
-    { point: { x: right, y: clampY }, kind: 'side' },
-    { point: { x: clampX, y: top }, kind: 'side' },
-    { point: { x: clampX, y: bottom }, kind: 'side' },
-  ];
-  const cornerCandidates: Array<{ point: Point2D; kind: 'side' | 'corner' }> = [
+  // If aimDir is given and non-zero, raycast from fingertip to screen bounds
+  if (aimDir && (Math.abs(aimDir.x) > 1e-4 || Math.abs(aimDir.y) > 1e-4)) {
+    const len = Math.hypot(aimDir.x, aimDir.y);
+    const dx = aimDir.x / len;
+    const dy = aimDir.y / len;
+
+    let minT = Number.POSITIVE_INFINITY;
+    let hitPoint: Point2D = { x: fx, y: fy };
+    let hitKind: 'side' | 'corner' = 'side';
+
+    // Intersect with x = left, x = right
+    if (dx < -1e-5) {
+      const t = (left - fx) / dx;
+      if (t > 0 && t < minT) {
+        const y = fy + t * dy;
+        if (y >= top - 2 && y <= bottom + 2) {
+          minT = t;
+          hitPoint = { x: left, y: Math.max(top, Math.min(bottom, y)) };
+        }
+      }
+    } else if (dx > 1e-5) {
+      const t = (right - fx) / dx;
+      if (t > 0 && t < minT) {
+        const y = fy + t * dy;
+        if (y >= top - 2 && y <= bottom + 2) {
+          minT = t;
+          hitPoint = { x: right, y: Math.max(top, Math.min(bottom, y)) };
+        }
+      }
+    }
+
+    // Intersect with y = top, y = bottom
+    if (dy < -1e-5) {
+      const t = (top - fy) / dy;
+      if (t > 0 && t < minT) {
+        const x = fx + t * dx;
+        if (x >= left - 2 && x <= right + 2) {
+          minT = t;
+          hitPoint = { x: Math.max(left, Math.min(right, x)), y: top };
+        }
+      }
+    } else if (dy > 1e-5) {
+      const t = (bottom - fy) / dy;
+      if (t > 0 && t < minT) {
+        const x = fx + t * dx;
+        if (x >= left - 2 && x <= right + 2) {
+          minT = t;
+          hitPoint = { x: Math.max(left, Math.min(right, x)), y: bottom };
+        }
+      }
+    }
+
+    if (Number.isFinite(minT)) {
+      // Check if near corner
+      const isCorner =
+        (Math.abs(hitPoint.x - left) < 6 || Math.abs(hitPoint.x - right) < 6) &&
+        (Math.abs(hitPoint.y - top) < 6 || Math.abs(hitPoint.y - bottom) < 6);
+      return {
+        nearestBoundary: hitPoint,
+        boundaryKind: isCorner ? 'corner' : 'side',
+        goldenTarget: {
+          x: fx + (hitPoint.x - fx) * GOLDEN_RATIO_INV,
+          y: fy + (hitPoint.y - fy) * GOLDEN_RATIO_INV,
+        },
+      };
+    }
+  }
+
+  // Nearest boundary (side or corner)
+  const clampX = Math.max(left, Math.min(right, fx));
+  const clampY = Math.max(top, Math.min(bottom, fy));
+
+  const corners: Array<{ point: Point2D; kind: 'corner' }> = [
     { point: { x: left, y: top }, kind: 'corner' },
     { point: { x: right, y: top }, kind: 'corner' },
     { point: { x: left, y: bottom }, kind: 'corner' },
     { point: { x: right, y: bottom }, kind: 'corner' },
   ];
 
-  let best = sideCandidates[0];
-  let bestDist = Math.hypot(best.point.x - fingerTipWorld.x, best.point.y - fingerTipWorld.y);
+  const sides: Array<{ point: Point2D; kind: 'side' }> = [
+    { point: { x: left, y: clampY }, kind: 'side' },
+    { point: { x: right, y: clampY }, kind: 'side' },
+    { point: { x: clampX, y: top }, kind: 'side' },
+    { point: { x: clampX, y: bottom }, kind: 'side' },
+  ];
 
-  for (const cand of sideCandidates) {
-    const d = Math.hypot(cand.point.x - fingerTipWorld.x, cand.point.y - fingerTipWorld.y);
-    if (d < bestDist) {
-      bestDist = d;
-      best = cand;
+  // If inside corner zone (both x and y within 15% of corner or aspect ratio), check corner
+  let nearestCorner = corners[0];
+  let minCornerDist = Math.hypot(corners[0].point.x - fx, corners[0].point.y - fy);
+  for (const c of corners) {
+    const d = Math.hypot(c.point.x - fx, c.point.y - fy);
+    if (d < minCornerDist) {
+      minCornerDist = d;
+      nearestCorner = c;
     }
   }
 
-  // Prefer corner if equal (within 4px, e.g., near a diagonal or outside screen corners)
-  for (const corner of cornerCandidates) {
-    const d = Math.hypot(corner.point.x - fingerTipWorld.x, corner.point.y - fingerTipWorld.y);
-    if (d <= bestDist + 4) {
-      bestDist = d;
-      best = corner;
+  let nearestSide = sides[0];
+  let minSideDist = Math.hypot(sides[0].point.x - fx, sides[0].point.y - fy);
+  for (const s of sides) {
+    const d = Math.hypot(s.point.x - fx, s.point.y - fy);
+    if (d < minSideDist) {
+      minSideDist = d;
+      nearestSide = s;
     }
   }
+
+  // Corner qualifies when diagonal proximity is within 1.45x of perpendicular side distance
+  const isCornerChosen = minCornerDist <= minSideDist * 1.45;
+  const best = isCornerChosen ? nearestCorner : nearestSide;
 
   return {
     nearestBoundary: best.point,
     boundaryKind: best.kind,
     goldenTarget: {
-      x: fingerTipWorld.x + (best.point.x - fingerTipWorld.x) * GOLDEN_RATIO_INV,
-      y: fingerTipWorld.y + (best.point.y - fingerTipWorld.y) * GOLDEN_RATIO_INV,
+      x: fx + (best.point.x - fx) * GOLDEN_RATIO_INV,
+      y: fy + (best.point.y - fy) * GOLDEN_RATIO_INV,
     },
   };
 }

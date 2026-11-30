@@ -25,6 +25,10 @@ export interface ResolvedMannequinPalette {
   backFillHex: string;
   jointFillHex: string;
   jointRingHex: string;
+  jointIKFillHex: string;
+  jointIKRingHex: string;
+  jointFKFillHex: string;
+  jointFKRingHex: string;
   jointOuterStrokeHex: string | null;
   jointPinFillHex: string;
   jointPinRingHex: string;
@@ -290,6 +294,10 @@ export function resolveMannequinPalette(
       backFillHex: rawBackFillHex,
       jointFillHex: rawJointFillHex,
       jointRingHex: rawJointRingHex,
+      jointIKFillHex: '#9333EA', // Distinct rich purple for IK joints
+      jointIKRingHex: '#C084FC', // Light lilac purple ring
+      jointFKFillHex: darkMode ? '#22C55E' : '#16A34A', // Distinct green for FK joints
+      jointFKRingHex: darkMode ? '#86EFAC' : '#22C55E', // Crisp green ring
       jointOuterStrokeHex: null,
       jointPinFillHex: rawJointPinFillHex,
       jointPinRingHex: rawJointPinRingHex,
@@ -367,6 +375,10 @@ export function resolveMannequinPalette(
     backFillHex: desaturateHex(rawBackFillHex, bodySat),
     jointFillHex: desaturateHex(gsJointBase, jointSat),
     jointRingHex: desaturateHex(gsJointRingBase, jointSat),
+    jointIKFillHex: desaturateHex('#9333EA', modelEngaged ? 0.88 : 0.32),
+    jointIKRingHex: desaturateHex('#C084FC', modelEngaged ? 0.88 : 0.32),
+    jointFKFillHex: desaturateHex(darkMode ? '#22C55E' : '#16A34A', modelEngaged ? 0.65 : 0.22),
+    jointFKRingHex: desaturateHex(darkMode ? '#86EFAC' : '#22C55E', modelEngaged ? 0.65 : 0.22),
     jointOuterStrokeHex: gsJointOuterStroke,
     jointPinFillHex: desaturateHex(rawJointPinFillHex, jointSat),
     jointPinRingHex: desaturateHex(rawJointPinRingHex, jointSat),

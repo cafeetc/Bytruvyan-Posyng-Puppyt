@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPoseEngine } from '../engine/PoseEngine';
 import {
+  GOLDEN_RATIO_INV,
   REVOLVER_HAMMER_NOTCHES_DEG,
+  computeGoldenScreenAnchor,
   computeNextHammerClickAction,
   computeRevolverHammerAngle,
+  createGunSmokeCloud,
+  createInitialInkBulletsState,
+  consumeInkBullet,
   getThumbCockedDeg,
   isThumbEligibleForFingerGunHammer,
+  setInkBulletCapacity,
   stepHandHammerInertia,
 } from './fingerGuns';
 
@@ -101,4 +107,58 @@ test('hand hammer inertia applies light spring impulse and settles cleanly to re
   }
   assert.equal(state, null, 'light hand inertia must settle to null within 2 seconds');
   assert.ok(steps > 4 && steps < 60, `expected crisp light settle (~100-400ms), settled in ${steps} frames`);
+});
+
+test('ink bullets system supports 1 to Infinity and consumes properly', () => {
+  const initial = createInitialInkBulletsState(6);
+  assert.equal(initial.capacity, 6);
+  assert.equal(initial.remaining, 6);
+
+  const step1 = consumeInkBullet(initial);
+  assert.equal(step1.didConsume, true);
+  assert.equal(step1.nextState.remaining, 5);
+
+  const inf = setInkBulletCapacity(step1.nextState, Number.POSITIVE_INFINITY);
+  assert.equal(inf.capacity, Number.POSITIVE_INFINITY);
+  const stepInf = consumeInkBullet(inf);
+  assert.equal(stepInf.didConsume, true);
+  assert.equal(stepInf.nextState.remaining, Number.POSITIVE_INFINITY);
+
+  const single = setInkBulletCapacity(inf, 1);
+  assert.equal(single.capacity, 1);
+  assert.equal(single.remaining, 1);
+  const firedSingle = consumeInkBullet(single);
+  assert.equal(firedSingle.nextState.remaining, 0);
+  const dryFire = consumeInkBullet(firedSingle.nextState);
+  assert.equal(dryFire.didConsume, false);
+});
+
+test('golden screen anchor places bullet flash at golden distance between fingertip and nearest screen side or corner', () => {
+  const bounds = { left: 0, right: 1440, top: 0, bottom: 900 };
+  const fingerTip = { x: 200, y: 450 }; // Nearest side is left (x=0)
+  const anchor = computeGoldenScreenAnchor({ fingerTipWorld: fingerTip, screenWorldBounds: bounds });
+  assert.equal(anchor.nearestBoundary.x, 0);
+  assert.equal(anchor.nearestBoundary.y, 450);
+  // Golden ratio: x = 200 + (0 - 200) * 0.61803398875 = ~76.39
+  assert.ok(Math.abs(anchor.goldenTarget.x - (200 - 200 * GOLDEN_RATIO_INV)) < 0.01);
+  assert.equal(anchor.goldenTarget.y, 450);
+
+  // Near corner:
+  const nearCorner = { x: 30, y: 30 };
+  const cornerAnchor = computeGoldenScreenAnchor({ fingerTipWorld: nearCorner, screenWorldBounds: bounds });
+  assert.equal(cornerAnchor.boundaryKind, 'corner');
+  assert.equal(cornerAnchor.nearestBoundary.x, 0);
+  assert.equal(cornerAnchor.nearestBoundary.y, 0);
+});
+
+test('gun smoke cloud produces ink blots with green and grey-purplish tones', () => {
+  const cloud = createGunSmokeCloud({
+    shotId: 'test-1',
+    muzzle: { x: 100, y: 200 },
+    aimDir: { x: 1, y: 0 },
+  });
+  assert.ok(cloud.length >= 8);
+  assert.ok(cloud.some((p) => p.colorHex.toLowerCase().includes('4a6b57') || p.colorHex.toLowerCase().includes('6e8176') || p.colorHex.toLowerCase().includes('3c5748')));
+  assert.ok(cloud.some((p) => p.colorHex.toLowerCase().includes('6b6478') || p.colorHex.toLowerCase().includes('5a466d') || p.colorHex.toLowerCase().includes('7d748b')));
+  assert.ok(cloud[0].inkBlotPathD.startsWith('M'));
 });

@@ -1,9 +1,12 @@
 import { Point2D } from '../types/rig';
 import { desaturateHex } from './colorPalette';
 
-export type PencilSide = 'R' | 'L';
+export type PencilSide = 'R' | 'L' | 'face';
 
 export type PencilStopTuple = readonly [string, string, string];
+
+export const STANDARD_PENCIL_STROKE_WIDTH = 1.8; // Half as thick as original (3.6 -> 1.8)
+export const BOLD_LASER_VISION_STROKE_WIDTH = 5.4; // Bold line maker for laser vision!
 
 export interface PencilStroke {
   id: string;
@@ -11,6 +14,8 @@ export interface PencilStroke {
   stops: PencilStopTuple;
   points: Point2D[];
   createdAt: number;
+  isBold?: boolean;
+  strokeWidth?: number;
 }
 
 export const PENCIL_STORAGE_KEY = 'bitruvius.pencilStrokes.v1';
@@ -18,14 +23,43 @@ export const PENCIL_STORAGE_KEY = 'bitruvius.pencilStrokes.v1';
 /**
  * Screen-left arm is anatomical Right ('R'): purple -> green -> dark purple.
  * Screen-right arm is anatomical Left ('L'): complementary green -> purple -> dark green.
+ * Faceplate laser vision ('face'): intense purple -> bright crimson/magenta -> plum glow.
  */
 export const PENCIL_LEFT_STOPS: PencilStopTuple = ['#A855F7', '#22C55E', '#3B0764'];
 export const PENCIL_RIGHT_STOPS: PencilStopTuple = ['#22C55E', '#A855F7', '#14532D'];
+export const PENCIL_LASER_VISION_STOPS: PencilStopTuple = ['#C084FC', '#F43F5E', '#9333EA'];
+
+export const PLACED_STROKE_DARK_PURPLE = '#3B0764';
+export const PLACED_STROKE_DARK_GREEN = '#14532D';
+
+export function resolvePlacedStrokeColor(
+  side: PencilSide,
+  greyscaleMode = false
+): string {
+  if (greyscaleMode) {
+    return side === 'L' ? '#2A2D2B' : '#2D2930';
+  }
+  if (side === 'R') {
+    return PLACED_STROKE_DARK_PURPLE; // Screen-left arm normalizes to dark purple
+  }
+  if (side === 'L') {
+    return PLACED_STROKE_DARK_GREEN; // Screen-right arm normalizes to dark green
+  }
+  return PLACED_STROKE_DARK_PURPLE; // Face laser vision bold lines normalize to dark purple
+}
 
 export const PENCIL_LEAVE_HAND_THRESHOLD_PX = 14;
 export const PENCIL_MIN_POINT_STEP_PX = 3;
 
+export function shouldRenderPencilLines(options: {
+  pencilMode: boolean;
+  pinnedLinesVisible?: boolean;
+}): boolean {
+  return options.pencilMode || Boolean(options.pinnedLinesVisible);
+}
+
 export function getPencilPaletteForSide(side: PencilSide): PencilStopTuple {
+  if (side === 'face') return PENCIL_LASER_VISION_STOPS;
   return side === 'R' ? PENCIL_LEFT_STOPS : PENCIL_RIGHT_STOPS;
 }
 
@@ -60,12 +94,14 @@ export function appendPencilPoint(
   side: PencilSide,
   point: Point2D,
   minStepPx: number = PENCIL_MIN_POINT_STEP_PX,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  isBold: boolean = side === 'face'
 ): PencilStroke[] {
   const cleanPoint: Point2D = {
     x: Number(point.x.toFixed(2)),
     y: Number(point.y.toFixed(2)),
   };
+  const strokeWidth = isBold ? BOLD_LASER_VISION_STROKE_WIDTH : STANDARD_PENCIL_STROKE_WIDTH;
   const idx = strokes.findIndex((s) => s.id === activeStrokeId);
   if (idx === -1) {
     const created: PencilStroke = {
@@ -74,6 +110,8 @@ export function appendPencilPoint(
       stops: getPencilPaletteForSide(side),
       points: [cleanPoint],
       createdAt: nowMs,
+      isBold,
+      strokeWidth,
     };
     return [...strokes, created];
   }
@@ -86,6 +124,8 @@ export function appendPencilPoint(
 
   const nextStroke: PencilStroke = {
     ...existing,
+    isBold: existing.isBold || isBold,
+    strokeWidth: existing.strokeWidth ?? strokeWidth,
     points: [...existing.points, cleanPoint],
   };
   const copy = [...strokes];
@@ -121,16 +161,26 @@ export function parsePencilStrokes(raw: string | null | undefined): PencilStroke
     for (const item of parsed) {
       if (!item || typeof item !== 'object') continue;
       const obj = item as Record<string, unknown>;
-      const side: PencilSide | null = obj.side === 'R' || obj.side === 'L' ? obj.side : null;
+      const side: PencilSide | null =
+        obj.side === 'R' || obj.side === 'L' || obj.side === 'face' ? obj.side : null;
       if (!side || typeof obj.id !== 'string' || !Array.isArray(obj.points)) continue;
       const validPoints = obj.points.filter(isValidPoint).map((p) => ({ x: p.x, y: p.y }));
       if (validPoints.length === 0) continue;
+      const isBold = Boolean(obj.isBold || side === 'face');
+      const strokeWidth =
+        typeof obj.strokeWidth === 'number' && Number.isFinite(obj.strokeWidth)
+          ? obj.strokeWidth
+          : isBold
+          ? BOLD_LASER_VISION_STROKE_WIDTH
+          : STANDARD_PENCIL_STROKE_WIDTH;
       out.push({
         id: obj.id,
         side,
         stops: getPencilPaletteForSide(side),
         points: validPoints,
         createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : 0,
+        isBold,
+        strokeWidth,
       });
     }
     return out;

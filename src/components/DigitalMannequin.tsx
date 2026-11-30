@@ -1702,7 +1702,17 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           const isRigid = runtime?.physicsMode === 'rigid';
           const isPinnedTarget = Boolean(armature.pinnedTargets?.[handle.id]);
           const isExplicitPin = isPinnedTarget || (joint.mode === 'PIN' && !joint.spec.locked);
-          const isIK = joint.mode === 'IK';
+          const isIK =
+            joint.mode === 'IK' ||
+            handle.id === 'handR' ||
+            handle.id === 'handL' ||
+            handle.id === 'fingerTipR' ||
+            handle.id === 'fingerTipL' ||
+            handle.id === 'pelvis' ||
+            handle.id === 'footR' ||
+            handle.id === 'footL' ||
+            handle.id === 'toeR' ||
+            handle.id === 'toeL';
           const canDrag =
             !isRigid &&
             (isPinnedTarget ||
@@ -1740,23 +1750,23 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             : isCollarSnapped
             ? palette.jointSwivelAccentHex
             : isIK
-            ? palette.jointSwivelAccentHex
-            : greenGlow;
+            ? palette.jointIKRingHex
+            : palette.jointFKRingHex;
 
           const ringStroke =
             strainMix > 0
-              ? blendHexColors(greenGlow, strainRed, strainMix)
+              ? blendHexColors(palette.jointFKRingHex, strainRed, strainMix)
               : handle.id === 'fingerTipR' || handle.id === 'thumbTipR'
-              ? palette.fingertipRRingHex
+              ? (isIK ? palette.jointIKRingHex : palette.fingertipRRingHex)
               : handle.id === 'fingerTipL' || handle.id === 'thumbTipL'
-              ? palette.fingertipLRingHex
+              ? (isIK ? palette.jointIKRingHex : palette.fingertipLRingHex)
               : handle.id === 'lip' && greyscaleMode && palette.faceplateIsFullSat
               ? '#E9D5FF'
               : baseRingStroke;
 
           const jointDotFill =
             strainMix > 0
-              ? blendHexColors(greenJoint, strainRed, strainMix)
+              ? blendHexColors(palette.jointFKFillHex, strainRed, strainMix)
               : isExplicitPin
               ? palette.jointPinFillHex
               : isCollarSnapped
@@ -1764,12 +1774,14 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               : isCollarResisting
               ? palette.jointPinFillHex
               : handle.id === 'fingerTipR' || handle.id === 'thumbTipR'
-              ? palette.fingertipRCapHex
+              ? (isIK ? palette.jointIKFillHex : palette.fingertipRCapHex)
               : handle.id === 'fingerTipL' || handle.id === 'thumbTipL'
-              ? palette.fingertipLCapHex
+              ? (isIK ? palette.jointIKFillHex : palette.fingertipLCapHex)
               : handle.id === 'lip' && (greyscaleMode || darkMode)
               ? palette.faceplateStops[1]
-              : greenJoint;
+              : isIK
+              ? palette.jointIKFillHex
+              : palette.jointFKFillHex;
 
           return (
             <g
@@ -1858,77 +1870,101 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                 isExplicitPin ||
                 isCollarResisting ||
                 isCollarSnapped ||
-                strainMix > 0.05) && (
-                <circle
-                  r={
-                    isSelected
-                      ? 5.2
-                      : strainMix > 0.05
-                      ? 4.7 + strainMix * 1.4
-                      : isCollarSnapped
-                      ? 4.9
-                      : isCollarResisting
-                      ? 4.7
-                      : isHovered
-                      ? 4.6
-                      : 3.7
-                  }
-                  fill="none"
-                  stroke={ringStroke}
-                  strokeOpacity={
-                    strainMix > 0.05
-                      ? 0.56 + strainMix * 0.42
-                      : isSelected
-                      ? 0.88
-                      : isCollarSnapped
-                      ? 0.86
-                      : isCollarResisting
-                      ? 0.55 + (collarResistanceRatio ?? 0) * 0.35
-                      : isHovered
-                      ? 0.78
-                      : greyscaleMode
-                      ? 0.72
-                      : 0.48
-                  }
-                  strokeWidth={
-                    strainMix > 0.05 || isSelected || isCollarSnapped
-                      ? 1.35
-                      : isHovered || greyscaleMode
-                      ? 1.2
-                      : 0.9
-                  }
-                  strokeDasharray={
-                    isExplicitPin || isCollarResisting ? '1.8 1.5' : undefined
-                  }
-                />
-              )}
-              <circle
-                r={isSelected ? 2.4 + highEnergyCharge * 0.65 : 2.05 + highEnergyCharge * 0.55}
-                fill={
-                  highEnergyCharge > 0.05 && strainMix <= 0.05 && !isExplicitPin
-                    ? blendHexColors(
-                        jointDotFill,
-                        greyscaleMode ? desaturateHex('#4ADE80', 0.62) : '#4ADE80',
-                        highEnergyCharge * 0.65
-                      )
-                    : jointDotFill
-                }
-                stroke={greyscaleMode ? palette.jointOuterStrokeHex ?? undefined : undefined}
-                strokeWidth={greyscaleMode ? 0.85 : 0}
-                fillOpacity={
-                  strainMix > 0
-                    ? 0.54 + strainMix * 0.44
-                    : highEnergyCharge > 0.05
-                    ? Math.min(0.98, 0.68 + highEnergyCharge * 0.3)
-                    : greyscaleMode
-                    ? 0.95
-                    : isSelected || isHovered || isCollarResisting || isCollarSnapped
-                    ? 0.9
-                    : darkMode
-                    ? 0.84
-                    : 0.6
-                }
-              />
+                strainMix > 0.05) && (() => {
+                const haloR = isSelected
+                  ? 5.2
+                  : strainMix > 0.05
+                  ? 4.7 + strainMix * 1.4
+                  : isCollarSnapped
+                  ? 4.9
+                  : isCollarResisting
+                  ? 4.7
+                  : isHovered
+                  ? 4.6
+                  : 3.7;
+                const haloOpacity = strainMix > 0.05
+                  ? 0.56 + strainMix * 0.42
+                  : isSelected
+                  ? 0.88
+                  : isCollarSnapped
+                  ? 0.86
+                  : isCollarResisting
+                  ? 0.55 + (collarResistanceRatio ?? 0) * 0.35
+                  : isHovered
+                  ? 0.78
+                  : greyscaleMode
+                  ? 0.72
+                  : 0.52;
+                const haloWidth = strainMix > 0.05 || isSelected || isCollarSnapped
+                  ? 1.35
+                  : isHovered || greyscaleMode
+                  ? 1.2
+                  : 0.9;
+                const strokeDash = isExplicitPin || isCollarResisting ? '1.8 1.5' : undefined;
+
+                return isIK ? (
+                  <polygon
+                    points={`0,${-haloR} ${haloR},0 0,${haloR} ${-haloR},0`}
+                    fill="none"
+                    stroke={ringStroke}
+                    strokeOpacity={haloOpacity}
+                    strokeWidth={haloWidth}
+                    strokeDasharray={strokeDash}
+                  />
+                ) : (
+                  <circle
+                    r={haloR}
+                    fill="none"
+                    stroke={ringStroke}
+                    strokeOpacity={haloOpacity}
+                    strokeWidth={haloWidth}
+                    strokeDasharray={strokeDash}
+                  />
+                );
+              })()}
+              {(() => {
+                const dotR = isSelected
+                  ? 2.4 + highEnergyCharge * 0.65
+                  : 2.05 + highEnergyCharge * 0.55;
+                const fillCol = highEnergyCharge > 0.05 && strainMix <= 0.05 && !isExplicitPin
+                  ? blendHexColors(
+                      jointDotFill,
+                      greyscaleMode ? desaturateHex('#4ADE80', 0.62) : '#4ADE80',
+                      highEnergyCharge * 0.65
+                    )
+                  : jointDotFill;
+                const fillOp = strainMix > 0
+                  ? 0.54 + strainMix * 0.44
+                  : highEnergyCharge > 0.05
+                  ? Math.min(0.98, 0.68 + highEnergyCharge * 0.3)
+                  : greyscaleMode
+                  ? 0.95
+                  : isSelected || isHovered || isCollarResisting || isCollarSnapped
+                  ? 0.9
+                  : darkMode
+                  ? 0.84
+                  : 0.6;
+                const outerStroke = greyscaleMode ? palette.jointOuterStrokeHex ?? undefined : undefined;
+                const outerStrokeW = greyscaleMode ? 0.85 : 0;
+
+                return isIK ? (
+                  <polygon
+                    points={`0,${-dotR} ${dotR},0 0,${dotR} ${-dotR},0`}
+                    fill={fillCol}
+                    stroke={outerStroke}
+                    strokeWidth={outerStrokeW}
+                    fillOpacity={fillOp}
+                  />
+                ) : (
+                  <circle
+                    r={dotR}
+                    fill={fillCol}
+                    stroke={outerStroke}
+                    strokeWidth={outerStrokeW}
+                    fillOpacity={fillOp}
+                  />
+                );
+              })()}
               {isPinnedTarget && (
                 <path
                   d="M -2.6 0 H 2.6 M 0 -2.6 V 2.6"
