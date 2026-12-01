@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bytruvyus | Boolean FK — Control Algebra / Arm Balance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f3;color:#16001e;font:14px system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column}header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #dcd5ce}strong{margin-right:auto}select,input,button{font:inherit;color:inherit;background:white;border:1px solid #b8adb9;border-radius:4px;padding:6px}input{width:86px}button{cursor:pointer}#stage{flex:1;min-height:0;width:100%;touch-action:none;user-select:none}#stage .piece{cursor:grab;stroke:#16001e;stroke-width:2;stroke-linejoin:round;fill:#2a1730}#stage .piece.active{stroke:#3ca360;stroke-width:5}#stage .accent{fill:#583168}#stage .handle{cursor:grab;fill:#faf8f3;stroke:#3ca360;stroke-width:2.5}#stage .handle.active{fill:#3ca360}#stage .handle[data-sensor-kind].active{filter:drop-shadow(0 0 3px #16001e)}#stage .tip{pointer-events:none;fill:#583168;opacity:.5}#stage.dragging .piece,#stage.dragging .handle{cursor:grabbing}#stage .pin-ring{fill:none;stroke:#3ca360;stroke-width:3;stroke-dasharray:5 4;pointer-events:none}footer{text-align:center;padding:7px;font-size:12px;color:#665b68} @media(max-width:550px){header{gap:6px;padding:8px}strong{width:100%}select{max-width:58vw}}
+#stage.dragging .asset-silhouette{filter:var(--pose-halo,none)}
+footer{flex:0 0 42px;min-height:0;overflow-y:auto;overscroll-behavior:contain;text-align:left;padding:5px 12px;line-height:16px;border-top:1px solid #dcd5ce;background:#faf8f3;scrollbar-width:thin}
+#control-panel{position:absolute;top:62px;right:12px;z-index:5;max-width:min(420px,96vw);max-height:calc(100dvh - 120px);overflow:auto;background:#faf8f3;border:1px solid #b8adb9;border-radius:5px;padding:12px;box-shadow:0 5px 18px #16001e22;font-size:12px}#control-panel[hidden]{display:none}#control-panel h2{font-size:14px;margin:0 0 8px}#control-panel fieldset{border:1px solid #dcd5ce;padding:8px;margin:8px 0}#control-panel .line{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}#control-panel label{display:inline-flex;align-items:center;gap:4px}#control-panel input[type=checkbox]{width:auto}#control-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11px monospace;max-height:150px;overflow:auto;background:#eeeae5;padding:8px}#status{font-size:11px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#control-panel select{max-width:180px}#control-panel button{font-size:12px}#control-panel .note{color:#665b68;line-height:1.45}#history{display:flex;gap:4px}button:disabled{opacity:.45;cursor:default}
+.mechanical-description{font-size:11px;line-height:1.45;margin:3px 0 10px 22px;color:#514653}#bitruvyja{font-family:monospace} </style>
+<header><strong>BYTRUVYUS / FK</strong><label for="pin">Pin</label><select id="pin" aria-label="Exclusive anchor"><option value="pelvis">Navel</option><option value="footL">Left ankle</option><option value="footR">Right ankle</option><option value="toeL">Left toe</option><option value="toeR">Right toe</option></select><label for="joint">Joint</label><select id="joint"></select><label for="angle">Angle</label><input id="angle" type="number" step="0.25" aria-label="Local angle in degrees"><span>°</span><span id="elbow-role" hidden aria-live="polite"></span><button id="reset">Reset</button><button id="fit" type="button">Full body</button><span id="history"><button id="undo" title="Undo pose or policy edit" disabled>Undo</button><button id="redo" title="Redo" disabled>Redo</button></span><button id="controls" aria-expanded="false">Boolean controls</button><span id="status" role="status"></span></header>
+<aside id="control-panel" hidden aria-label="Boolean control algebra"><div class="line"><h2 style="margin-right:auto">FK / CONTROL PROFILE</h2><button id="close-controls">Close</button></div><div class="note">Hard denial wins. Inherit is not false. Geometry and attachments cannot be disabled.</div><fieldset><legend>Scope</legend><div class="line"><select id="scope"><option value="global">Rig</option><option value="chain">Chain</option><option value="joint">Joint</option><option value="channel">Channel</option></select><select id="scope-target"></select><select id="scope-channel"><option value="rotation">Rotation</option><option value="bodyRotation">Body rotation</option><option value="pin">Pin</option></select></div><div class="line"><label>Edit <select id="gate-edit"><option value="inherit">Inherit</option><option value="true">Allow</option><option value="false">Deny</option></select></label><label>Mirror <select id="gate-mirror"><option value="inherit">Inherit</option><option value="true">Allow</option><option value="false">Deny</option></select></label></div><div class="line"><label>Limit <select id="policy-limit"><option value="inherit">Inherit</option><option value="native">Original</option><option value="hard">Hard</option><option value="soft">Soft</option><option value="off">Off</option></select></label></div><div id="effective" class="note"></div><div class="note">Limit choices affect ordinary hinges only. Closed collars, face, digits and reversible elbows retain their mechanical bounds.</div></fieldset><fieldset><legend>Optional mechanical layers</legend><div id="features"></div></fieldset><fieldset><legend>Pose operations</legend><div class="line"><button id="mirror">Mirror pose</button><button id="export-pose">Export JSON</button><button id="import-pose">Import JSON</button><input type="file" id="pose-file" accept=".json,application/json" hidden><button id="reset-profile">Reset controls</button></div></fieldset><fieldset><legend>Last transaction</legend><pre id="trace">Ready.</pre><button id="self-test">Run core checks</button><pre id="test-results" hidden></pre></fieldset></aside>
+<svg id="stage" viewBox="100 350 1448 1400" xmlns="http://www.w3.org/2000/svg" aria-label="Interactive forward kinematics puppet"><g id="reference-planes" pointer-events="none" aria-label="Ground and vertical planes"></g><g id="body"></g><g id="handles"></g><circle id="pin-ring" class="pin-ring" r="17"/><g id="reset-labels" fill="#16001e" pointer-events="none" style="display:none" shape-rendering="crispEdges"><g id="project-title" role="img" aria-label="Name." transform="translate(751.5 386)"><title>Name.</title><path d="M0 0h5v5h-5z M20 0h5v5h-5z M0 5h5v5h-5z M5 5h5v5h-5z M20 5h5v5h-5z M0 10h5v5h-5z M10 10h5v5h-5z M20 10h5v5h-5z M0 15h5v5h-5z M15 15h5v5h-5z M20 15h5v5h-5z M0 20h5v5h-5z M20 20h5v5h-5z M0 25h5v5h-5z M20 25h5v5h-5z M0 30h5v5h-5z M20 30h5v5h-5z M35 10h5v5h-5z M40 10h5v5h-5z M45 10h5v5h-5z M50 15h5v5h-5z M35 20h5v5h-5z M40 20h5v5h-5z M45 20h5v5h-5z M50 20h5v5h-5z M30 25h5v5h-5z M50 25h5v5h-5z M35 30h5v5h-5z M40 30h5v5h-5z M45 30h5v5h-5z M50 30h5v5h-5z M60 10h5v5h-5z M65 10h5v5h-5z M75 10h5v5h-5z M60 15h5v5h-5z M70 15h5v5h-5z M80 15h5v5h-5z M60 20h5v5h-5z M70 20h5v5h-5z M80 20h5v5h-5z M60 25h5v5h-5z M70 25h5v5h-5z M80 25h5v5h-5z M60 30h5v5h-5z M70 30h5v5h-5z M80 30h5v5h-5z M95 10h5v5h-5z M100 10h5v5h-5z M105 10h5v5h-5z M90 15h5v5h-5z M110 15h5v5h-5z M90 20h5v5h-5z M95 20h5v5h-5z M100 20h5v5h-5z M105 20h5v5h-5z M110 20h5v5h-5z M90 25h5v5h-5z M95 30h5v5h-5z M100 30h5v5h-5z M105 30h5v5h-5z M130 25h5v5h-5z M130 30h5v5h-5z"/></g><g id="true-label" fill="#80519a" role="img" aria-label="TRUE" transform="translate(636 527)"><title>TRUE</title><path d="M0 0h4v4h-4z M4 0h4v4h-4z M8 0h4v4h-4z M12 0h4v4h-4z M16 0h4v4h-4z M8 4h4v4h-4z M8 8h4v4h-4z M8 12h4v4h-4z M8 16h4v4h-4z M8 20h4v4h-4z M8 24h4v4h-4z M24 0h4v4h-4z M28 0h4v4h-4z M32 0h4v4h-4z M36 0h4v4h-4z M24 4h4v4h-4z M40 4h4v4h-4z M24 8h4v4h-4z M40 8h4v4h-4z M24 12h4v4h-4z M28 12h4v4h-4z M32 12h4v4h-4z M36 12h4v4h-4z M24 16h4v4h-4z M32 16h4v4h-4z M24 20h4v4h-4z M36 20h4v4h-4z M24 24h4v4h-4z M40 24h4v4h-4z M48 0h4v4h-4z M64 0h4v4h-4z M48 4h4v4h-4z M64 4h4v4h-4z M48 8h4v4h-4z M64 8h4v4h-4z M48 12h4v4h-4z M64 12h4v4h-4z M48 16h4v4h-4z M64 16h4v4h-4z M48 20h4v4h-4z M64 20h4v4h-4z M52 24h4v4h-4z M56 24h4v4h-4z M60 24h4v4h-4z M72 0h4v4h-4z M76 0h4v4h-4z M80 0h4v4h-4z M84 0h4v4h-4z M88 0h4v4h-4z M72 4h4v4h-4z M72 8h4v4h-4z M72 12h4v4h-4z M76 12h4v4h-4z M80 12h4v4h-4z M84 12h4v4h-4z M72 16h4v4h-4z M72 20h4v4h-4z M72 24h4v4h-4z M76 24h4v4h-4z M80 24h4v4h-4z M84 24h4v4h-4z M88 24h4v4h-4z"/></g><g id="false-label" fill="#3ca360" role="img" aria-label="FALSE" transform="translate(908 527)"><title>FALSE</title><path d="M0 0h4v4h-4z M4 0h4v4h-4z M8 0h4v4h-4z M12 0h4v4h-4z M16 0h4v4h-4z M0 4h4v4h-4z M0 8h4v4h-4z M0 12h4v4h-4z M4 12h4v4h-4z M8 12h4v4h-4z M12 12h4v4h-4z M0 16h4v4h-4z M0 20h4v4h-4z M0 24h4v4h-4z M28 0h4v4h-4z M32 0h4v4h-4z M36 0h4v4h-4z M24 4h4v4h-4z M40 4h4v4h-4z M24 8h4v4h-4z M40 8h4v4h-4z M24 12h4v4h-4z M28 12h4v4h-4z M32 12h4v4h-4z M36 12h4v4h-4z M40 12h4v4h-4z M24 16h4v4h-4z M40 16h4v4h-4z M24 20h4v4h-4z M40 20h4v4h-4z M24 24h4v4h-4z M40 24h4v4h-4z M48 0h4v4h-4z M48 4h4v4h-4z M48 8h4v4h-4z M48 12h4v4h-4z M48 16h4v4h-4z M48 20h4v4h-4z M48 24h4v4h-4z M52 24h4v4h-4z M56 24h4v4h-4z M60 24h4v4h-4z M64 24h4v4h-4z M76 0h4v4h-4z M80 0h4v4h-4z M84 0h4v4h-4z M88 0h4v4h-4z M72 4h4v4h-4z M72 8h4v4h-4z M76 12h4v4h-4z M80 12h4v4h-4z M84 12h4v4h-4z M88 16h4v4h-4z M88 20h4v4h-4z M72 24h4v4h-4z M76 24h4v4h-4z M80 24h4v4h-4z M84 24h4v4h-4z M96 0h4v4h-4z M100 0h4v4h-4z M104 0h4v4h-4z M108 0h4v4h-4z M112 0h4v4h-4z M96 4h4v4h-4z M96 8h4v4h-4z M96 12h4v4h-4z M100 12h4v4h-4z M104 12h4v4h-4z M108 12h4v4h-4z M96 16h4v4h-4z M96 20h4v4h-4z M96 24h4v4h-4z M100 24h4v4h-4z M104 24h4v4h-4z M108 24h4v4h-4z M112 24h4v4h-4z"/></g></g></svg>
+<footer tabindex="0" aria-label="Scrollable posing instructions" title="Boolean Bones use green/purple; Boolean Detectors show the transition through grey.">Ankles and upper arms wrap 360°. Toe pins are exclusive alternatives to ankle pins. Passive loinclamps connect the hip sockets without changing pose or limits. Lower-body perspective uses captured leg angles, rigid rotation and knee resistance; bright leg bones indicate geometric tension. Arm Balance retains elbow, wrist and digit angles as both shoulders turn; disable in Boolean controls for independent posing. Upper arms: preferred ±135°, eased resistance outside; drag the arm body (socket controls swivel). Ankle sensors: away from shin = purple/true, toward shin = green/false. One fixed pin at a time. Waist and whole-body rotation wrap continuously; ankle pins translate the whole rig without IK. Elbows: push 2° past hyperextension to reverse the hinge. Collar hinge: drag vertically; at the upper apex, the same drag rotates the torso. Swivel: deliberate crossover. Joint centers and rings use complementary Boolean colors. Ground: green horizontal / purple vertical, contact dots distinguish planted feet from active toes. Boolean Balance: swivel/Shift-face turning reflects the off leg, aligns the support foot and counter-tilts neck/head. Arms, legs, digits, neck and chin lever have inset Boolean Bones; faceplate shows the full positional detector gradient. Shoulder swivels guide faceplate and posture. Only clear back-facing alignment moves the faceplate behind the skull. Directional bones: left = purple, right = green; exact balance = grey. Opposite hip/shoulder mechanics are independent of color. Neutral-start swivel gestures align both legs in profile. Asset silhouettes tint dark with pose bias and show a soft halo during drag. Waist silhouette rotates rigidly around the navel with the mean hip direction; its shape never deforms. Chin lever and faceplate center share the lateral detector; faceplate rim is complementary. Opposite shoulder and hip are linked. Shift can be engaged or released during faceplate dragging without resetting the pose. Drag waist or torso independently. Shift + faceplate: coordinated 360° facing (Shift + skull when the plate is behind it). Shift elsewhere: whole body at navel. Mac: Command right ankle, Control left ankle. Windows/Linux: Ctrl right ankle, Alt left ankle. Reset restores the T-pose and navel pin, then frames the head. Full body restores the original view. Faceplate keys: ←/→ lateral, W/↑ up (true), D/↓ down (false).</footer>
+<script>
+'use strict';
+/* Source: cafeetc/Bytruvyan-Posyng-Puppyt @ 01efada89a2f847f909c6d35ca51f16fbd01f325
+   src/data/digitalRig.ts: canonical parent IDs, SVG rest landmarks, default angles, limits, locked tips.
+   src/components/DigitalMannequin.tsx: base SVG paths, polygons and mirror conventions.
+   The standalone FK transforms work in original SVG units (uniform scale removed).
+   Collar link lengths redistributed for continuous crossover; fixed-length collar linkage and wrist coupling are included; shoulder-driven bounded torso posture is included; compensation layers below are explicit FK exceptions; physics and IK remain excluded.
+*/
+const FEATURE_DEFAULTS=Object.freeze({waistProfile:true,crossLink:true,balance:true,armSwing:true,matchLegs:true,posture:true,faceFollow:true,groundSensors:true,legPerspective:true,legTension:true});
+const freshProfile=()=>({version:1,global:{},chains:{},joints:{},channels:{},features:{}});
+let controlProfile=freshProfile();
+function feature(key){return controlProfile.features[key]??FEATURE_DEFAULTS[key];}
+const J=[];
+function joint(id,parent,x,y,limits=[-180,180],initial=0,locked=false,label=id){J.push({id,parent,x,y,limits,initial,locked,label,angle:initial});}
+joint('pelvis',null,824,955,[-180,180],0,false,'Waist / lower body');
+joint('lumbar','pelvis',824,955,[-45,45],0,false,'Torso');
+joint('thorax','lumbar',824,683,[-45,45],0,false,'Thorax');
+// Neck base and thorax share one exact pivot.
+joint('neck','thorax',824,683,[-45,45],0,false,'Neck');
+joint('head','neck',824,622,[-65,65],0,false,'Head');
+// Faceplate: rigid 80-unit center-to-chin lever. +/-28.79° keeps approximately 20% of the radius-30 disk outside the skull path (area, excluding stroke).
+joint('lip','head',824,620,[-28.79,28.79],0,false,'Faceplate / chin pivot');
+joint('chinTip','lip',824,620,[0,0],0,true);
+for(const side of ['R','L']){
+ const r=side==='R', X=x=>r?1648-x:x, n=r?'Right ':'Left ';
+ const add=(id,parent,x,y,limits,initial=0,locked=false,label=id)=>joint(id+side,parent=== 'lumbar'||parent==='thorax'?parent:parent+side,X(x),y,limits,initial,locked,n+label);
+ add('swivel','lumbar',824,955,r?[-16,48]:[-48,16],0,false,'shoulder swivel');
+ // The swivel terminates at the outer collar socket, not beyond it.
+ add('swivelTip','swivel',923,688,[0,0],0,true);
+ add('acromion','swivel',923,688,[0,0],0,true);
+ add('brace','thorax',824,683,[0,0],0,false,'collar hinge (bend)');
+ add('clavOuter','brace',873.5,685.5,[0,0],0,true,'outer clavicle (linked)');
+ add('humerus','acromion',923,688,[-180,180],0,false,'upper arm');
+ add('forearm','humerus',1113,688,r?[-15,155]:[-155,15],0,false,'forearm');
+ add('hand','forearm',1283,688,[-85,85],0,false,'wrist');
+ add('thumb','hand',1283,688,[-130,130],r?-22.5:22.5,false,'thumb');
+ add('thumbTip','thumb',1368,688,[0,0],0,true);
+ add('finger','hand',1283,688,[-130,130],0,false,'finger');
+ add('fingerTip','finger',1405,688,[0,0],0,true);
+}
+for(const side of ['R','L']){
+ const r=side==='R', X=x=>r?x:1648-x,n=r?'Right ':'Left ';
+ const add=(id,parent,x,y,limits,locked=false,label=id)=>joint(id+side,parent==='pelvis'?parent:parent+side,X(x),y,limits,0,locked,n+label);
+ // Both hip swivels share the waist origin. The femur retains its separate distal pivot.
+ add('hip','pelvis',824,955,r?[-11.5,22.5]:[-22.5,11.5],false,'loin pivot');
+ add('femur','hip',787,1100,r?[-120,135]:[-135,120],false,'thigh');
+ add('shin','femur',661,1352,r?[-150,15]:[-15,150],false,'shin');
+ add('foot','shin',548,1650,[-180,180],false,'foot');
+ add('toe','foot',369,1622,[0,0],true);
+}
+const byId=Object.fromEntries(J.map(j=>[j.id,j]));
+// Elbow reversal is a change of hinge direction, not a positional jump or an IK solve.
+const ELBOW_BUFFER=2, ELBOW_TRAVEL=0.5;
+for(const side of ['R','L']){const j=byId['forearm'+side];j.restLimits=[...j.limits];j.reversed=false;}
+const isElbow=j=>j.id.startsWith('forearm');
+function elbowSign(j){return (j.id.endsWith('R')?-1:1)*(j.reversed?-1:1);}
+function elbowInputLimits(j){const sign=elbowSign(j);return [j.limits[0]-(sign<0?ELBOW_BUFFER:0),j.limits[1]+(sign>0?ELBOW_BUFFER:0)];}
+function updateElbowLimits(j){j.limits=j.reversed?[-j.restLimits[1],-j.restLimits[0]]:[...j.restLimits];}
+function setElbow(j,a){const sign=elbowSign(j),excess=sign*a-15;
+ if(excess>=ELBOW_BUFFER-1e-8){
+  j.angle=sign*(15+ELBOW_TRAVEL);j.reversed=!j.reversed;updateElbowLimits(j);return true;
+ }
+ if(excess>0){const t=excess/ELBOW_BUFFER;j.angle=sign*(15+ELBOW_TRAVEL*(1-(1-t)**3));return false;}
+ j.angle=clamp(Math.round(a*4)/4,...j.limits);return false;
+}
+function settleElbow(j){if(isElbow(j))j.angle=clamp(Math.round(j.angle*4)/4,...j.limits);}
+
+// FK with explicit mechanical exceptions: coupled digits, closed-chain collars and shoulder-driven torso posture.
+const D=Math.PI/180, wrap=a=>((a+180)%360+360)%360-180, clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+// Free ankle and upper-arm rotation; shoulder preferred range is soft, not a stop.
+const isUpperArm=j=>/^humerus[RL]$/.test(j.id), isFoot=j=>/^foot[RL]$/.test(j.id);
+const wraps=j=>j.id==='pelvis'||isFoot(j)||isUpperArm(j);
+const SHOULDER_PREFERRED=135, SHOULDER_EASE=15, SHOULDER_MIN_RATE=.35;
+function shoulderRate(a){return 1-(1-SHOULDER_MIN_RATE)*smooth01((Math.abs(wrap(a))-SHOULDER_PREFERRED)/SHOULDER_EASE);}
+function shoulderTravel(a,da){const n=Math.max(1,Math.ceil(Math.abs(da)/.25)),step=da/n;for(let i=0;i<n;i++){const mid=a+step*shoulderRate(a)/2;a+=step*shoulderRate(mid);}return wrap(a);}
+let footState={R:{value:true,marginal:false},L:{value:true,marginal:false}};
+const collarLen=Math.hypot(49.5,2.5)*1.12, swivelLen=Math.hypot(99,267), hubDist=272;
+// Retain the total collar length and the original swivel radius. Redistribute
+// the collar lengths so their difference equals the socket-to-hub distance
+// at center. The two links become collinear at the crossover, without a gap.
+const innerLen=collarLen+(swivelLen-hubDist)/2, outerLen=collarLen-(swivelLen-hubDist)/2;
+const restPhi=Math.atan2(99,267)/D;
+const maxPhi=Math.acos(clamp((hubDist**2+swivelLen**2-(innerLen+outerLen)**2)/(2*hubDist*swivelLen),-1,1))/D;
+for(const side of ['R','L']){
+ const sign=side==='L'?1:-1, h=byId['brace'+side],sw=byId['swivel'+side];
+ const ends=[sign*(-maxPhi-restPhi),sign*(maxPhi-restPhi)].sort((a,b)=>a-b);
+ sw.limits=ends; h.limits=[...ends]; h.initial=h.angle=0;
+ h.label=(side==='L'?'Left ':'Right ')+'collar hinge (vertical drag)';
+}
+// Posture is derived from the signed shoulder directions in the torso's own
+// coordinate frame, not screen/world space. A shoulder parallel to the spine
+// counts as converged; the final 3 degrees before convergence ease the onset.
+// Near-neck sockets produce less lean; farther same-side sockets produce more.
+// The manual lumbar angle is never overwritten, and reset restores neutral.
+const SLOUCH_MAX=22.5, SLOUCH_ONSET=3;
+// Facing is expressed in the torso's local frame. Geometry remains identical
+// on both faces: depth is only the position of the existing faceplate in SVG draw order.
+const FACE_FOLLOW_MAX=28.79, FACING_MARGIN=1, TURN_SIDE=10;
+const TRUE_COLOR='#80519a', FALSE_COLOR='#3ca360', GREY_COLOR='#858585';
+let tieSeed=1; // Retained for version-1 pose compatibility; evaluation never consumes randomness.
+let facing={front:true,favorsLeft:true,marginal:false,view:'front',bias:0};
+let orderState={shoulder:{value:true,marginal:false},hip:{value:true,marginal:false}};
+function shoulderDirection(side){const sign=side==='L'?1:-1;return sign*clamp(restPhi+sign*byId['brace'+side].angle,-maxPhi,maxPhi);}
+function smooth01(t){t=clamp(t,0,1);return t*t*(3-2*t);}
+function resolveOrder(state,diff){if(Math.abs(diff)<=FACING_MARGIN){state.marginal=true;}else{state.value=diff>0;state.marginal=false;}return state;}
+// Color represents current spatial ordering, not anatomical identity. Right is true.
+function updateFacing(){
+ const l=shoulderDirection('L'),r=shoulderDirection('R'), lateral=(l+r)/2, order=l-r;
+ resolveOrder(orderState.shoulder,order);
+ if(Math.abs(lateral)<=FACING_MARGIN){facing.marginal=true;}else{facing.marginal=false;facing.favorsLeft=lateral<0;}
+ const phase=turnPhase(),backDistance=Math.abs(wrap(phase-180));
+ const sameSide=(l>=0&&r>=0)||(l<=0&&r<=0);
+ // Do not occlude on sidekit crossover. Only a clear back-facing configuration swaps the layer.
+ facing.front=sameSide||!(order< -FACING_MARGIN && backDistance<(facing.front?35:40));
+ facing.view=sameSide||Math.abs(order)<=FACING_MARGIN?(facing.favorsLeft?'left':'right'):(facing.front?'front':'back');
+ facing.bias=feature("faceFollow")?FACE_FOLLOW_MAX*clamp(lateral/TURN_SIDE,-1,1):0;
+}
+function faceAngle(){return clamp(byId.lip.angle+facing.bias,-FACE_FOLLOW_MAX,FACE_FOLLOW_MAX);}
+let bodyAngle=0;
+function turnPhase(){const l=shoulderDirection('L'),r=shoulderDirection('R');return Math.atan2((l+r)/(2*TURN_SIDE),(l-r)/(2*restPhi))/D;}
+// Opposite-side hip follows the shoulder's signed inclination, with fixed hip radius.
+// Positive shoulder inclination maps to negative hip X because the hip points down.
+// Boolean Balance: capture a pose in pelvis-local coordinates, then reflect
+// the off-leg's directed segments about the vertical axis, not its bone lengths.
+const BALANCE_NECK=.35, BALANCE_HEAD=.65;
+const legIds=['femur','shin','foot'];
+function restHeading(id,tip){const a=byId[id],b=byId[tip];return Math.atan2(b.y-a.y,b.x-a.x)/D;}
+function captureBalance(){const legs={};for(const side of ['R','L']){
+ const ids=legIds.map(id=>id+side),tips=['shin','foot','toe'].map(id=>id+side);
+ const headings=ids.map((id,i)=>restHeading(id,tips[i])+byId[id].world-byId.pelvis.world);
+ legs[side]={headings,angles:ids.map(id=>byId[id].angle)};
+ }return {legs,pin:pinId,neck:byId.neck.angle,head:byId.head.angle,phase:turnPhase(),spine:postureBias()};}
+function setBalanceAngle(j,a){if(isFoot(j)){j.angle=wrap(a);return;}
+ // Preserve a mirrored configuration even if it lies outside the original
+ // one-sided anatomical limit. Extend only enough to retain the current pose.
+ const policy=resolvePolicy(j.id).value;
+ if(policy==='hard'||policy==='soft'){j.limits=[...j.balanceRestLimits];j.angle=ordinaryLimit(j,wrap(a));return;}
+ j.angle=wrap(a);j.limits=[Math.min(j.balanceRestLimits[0],j.angle),Math.max(j.balanceRestLimits[1],j.angle)];}
+for(const side of ['R','L'])for(const id of ['femur','shin']){const j=byId[id+side];j.balanceRestLimits=[...j.limits];}
+let balanceReading=0,balanceSupport='pelvis',balanceOff='none';
+// Rigid perspective: periodic four-point angular interpolation. All angles
+// are relative to the waist. The captured pose is a reversible phase offset.
+function phaseBlend(values,phase){
+ const t=((phase%360)+360)%360/90,i=Math.floor(t),u=smooth01(t-i);
+ const a=values[i],b=values[(i+1)%4];let d=wrap(b-a);
+ if(Math.abs(d+180)<1e-8)d=180;
+ return a+d*u;
+}
+function legTemplate(base,phase){
+ const h=base.headings,flip=h.map(v=>180-v);
+ const right=Math.cos(h[2]*D)>=0?h:flip,left=Math.cos(h[2]*D)<0?h:flip;
+ // The thigh is the pose reference. Knee flexion is a separate angular
+ // quantity, projected into the view; no foreshortening or length scaling.
+ const flex=wrap(h[1]-h[0]);
+ const rightK=right[0]-Math.abs(flex),leftK=left[0]+Math.abs(flex);
+ // Preserve captured foot pitch in profile, but ensure bilateral facing.
+ return [phaseBlend([h[0],right[0],flip[0],left[0]],phase),
+         phaseBlend([h[1],rightK,flip[1],leftK],phase),
+         phaseBlend([h[2],right[2],flip[2],left[2]],phase)];
+}
+function applyLegPerspective(b,phase,engagement){
+ const travel=wrap(phase-b.phase),blend=smooth01((1-Math.cos(travel*D))/(1-Math.cos(45*D)))*engagement;
+ const support=/^(foot|toe)[RL]$/.test(b.pin)?b.pin.slice(-1):(Math.sin(phase*D)>=0?'L':'R');
+ balanceReading=Math.sin(phase*D)*engagement;balanceSupport=support;balanceOff=support==='R'?'L':'R';
+ for(const side of ['R','L']){
+  const base=b.legs[side],ids=legIds.map(id=>id+side),tips=['shin','foot','toe'].map(id=>id+side);
+  const rest=ids.map((id,i)=>restHeading(id,tips[i])),hip=byId['hip'+side].angle;
+  const current=legTemplate(base,phase),start=legTemplate(base,b.phase);
+  // Rebase against actual captured angles. At zero travel and at a full
+  // revolution the original local values return, not an accumulated pose.
+  const natural=rest.map((r,i)=>r+hip+base.angles.slice(0,i+1).reduce((a,c)=>a+c,0));
+  const offset=base.headings.map((h,i)=>wrap(h-start[i]));
+  const desired=current.map((v,i)=>v+offset[i]*(1-blend));
+  let parent=hip;
+  for(let i=0;i<3;i++){
+   const effective=natural[i]+wrap(desired[i]-natural[i])*blend;
+   const j=byId[ids[i]];setBalanceAngle(j,wrap(effective-rest[i]-parent));parent+=j.angle;
+  }
+ }
+}
+// Read-only, bidirectional geometric tension proxy: bounded influence from
+// knee extension / limit proximity and ankle extension, not physical force.
+function lowerTension(side){
+ const k=byId['shin'+side],a=byId['foot'+side],f=byId['femur'+side];
+ const knee=smooth01((Math.abs(wrap(k.angle))-105)/45),ankle=smooth01((Math.abs(wrap(a.angle))-75)/60),hip=smooth01(Math.abs(f.angle)/120);
+ return {knee:Math.max(knee,.3*ankle,.25*hip),ankle:Math.max(ankle,.45*knee),hip:Math.max(hip,.45*knee,.2*ankle)};
+}
+function kneeTravel(j,da){const [lo,hi]=j.limits;const distance=da>0?hi-j.angle:j.angle-lo;return da*(1-.65*smooth01(1-distance/15));}
+function applyBalance(b,phase,engagement){
+ if(!feature("balance"))return;
+ if(feature('legPerspective')){applyLegPerspective(b,phase,engagement);const lean=postureBias()-b.spine;byId.neck.angle=clamp(b.neck-lean*BALANCE_NECK*engagement,...byId.neck.limits);byId.head.angle=clamp(b.head-lean*BALANCE_HEAD*engagement,...byId.head.limits);return;}
+ const sine=Math.sin(phase*D),direction=Math.sign(sine)||1, strength=smooth01(Math.abs(sine))*engagement;
+ // With an ankle pin, only its opposite leg mirrors. With the navel pinned,
+ // choose the leg initially pointing away from the intended side as the off leg.
+ const support=(b.pin==='footR'||b.pin==='toeR')?'R':(b.pin==='footL'||b.pin==='toeL')?'L':(direction>0?'L':'R');
+ const off=support==='R'?'L':'R';balanceReading=sine*engagement;balanceSupport=support;balanceOff=off;
+ for(const side of ['R','L']){
+  const base=b.legs[side],ids=legIds.map(id=>id+side),tips=['shin','foot','toe'].map(id=>id+side),rest=ids.map((id,i)=>restHeading(id,tips[i]));
+  const angles=base.angles, head=base.headings;
+  // If the off foot already points along the turn, keep its pose rather than
+  // reflecting it a second time. The supporting leg keeps its knee and thigh.
+  const needsFlip=direction*Math.cos(head[2]*D)<-1e-8;
+  const mirror=side===off&&needsFlip;
+  const desired=head.map((h,i)=>(mirror||(i===2&&needsFlip))?180-h:h);
+  // Natural current FK heading with the new hip angle but original leg angles.
+  const hip=byId['hip'+side].angle;
+  const natural=rest.map((r,i)=>r+hip+angles.slice(0,i+1).reduce((a,c)=>a+c,0));
+  const effective=natural.map((h,i)=>{
+   if(side===support&&i<2)return h;
+   // Keep the starting segment angle in front/back, reach the exact reflected
+   // heading in profile. Resolve the 180-degree tie in the turn direction.
+   let arc=wrap(desired[i]-h);if(Math.abs(Math.abs(arc)-180)<1e-7)arc=direction*180;
+   return h+arc*strength;
+  });
+  let parent=hip;
+  for(let i=0;i<3;i++){const j=byId[ids[i]],local=wrap(effective[i]-rest[i]-parent);setBalanceAngle(j,local);parent+=j.angle;}
+ }
+ // The existing shoulder slouch remains the torso driver. Neck and head
+ // counter-tilt against the posture change, independent of world rotation.
+ const lean=postureBias()-b.spine;
+ byId.neck.angle=clamp(b.neck-lean*BALANCE_NECK*engagement,...byId.neck.limits);
+ byId.head.angle=clamp(b.head-lean*BALANCE_HEAD*engagement,...byId.head.limits);
+}
+const HIP_REST=Math.atan2(37,145)/D, HIP_GAIN=HIP_REST/restPhi;
+function hipTarget(side,oppositeDirection){return HIP_GAIN*oppositeDirection-(side==='R'?HIP_REST:-HIP_REST);}
+for(const side of ['R','L']){const j=byId['hip'+side],base=side==='R'?HIP_REST:-HIP_REST;j.limits=[Math.min(j.limits[0],-HIP_GAIN*maxPhi-base),Math.max(j.limits[1],HIP_GAIN*maxPhi-base)];}
+function turnTargets(phase){const c=Math.cos(phase*D),v=Math.sin(phase*D);return {braceL:restPhi*(c-1)+TURN_SIDE*v,braceR:restPhi*(1-c)+TURN_SIDE*v};}
+// Arm Balance: capture both upper-arm orientations at the start of a gesture.
+// A complete apparent turn returns both to the captured pose. The angular
+// arc is the vertical-axis reflection of the original heading, not a reset.
+// Descendant authored angles stay fixed; FK carries the entire arm as a unit.
+const ARM_SWING_TRAVEL=restPhi;
+function neutralStance(){return Math.abs(bodyAngle)<1e-7&&J.filter(j=>!j.locked&&!/^(hand|swivel)/.test(j.id)).every(j=>Math.abs(wrap(j.angle-j.initial))<1e-7);}
+function captureArmBalance(){return {phase:turnPhase(),arms:Object.fromEntries(['R','L'].map(side=>{const j=byId['humerus'+side],heading=restHeading(j.id,'forearm'+side)+j.angle;let arc=wrap(180-2*heading);if(Math.abs(Math.abs(arc)-180)<1e-7)arc=Math.cos(heading*D)>0?180:-180;return [side,{angle:j.angle,arc}];}))};}
+function applyArmBalance(b,phase){if(!feature('armSwing')||!b)return;const weight=(1-Math.cos((phase-b.phase)*D))/2;for(const side of ['R','L']){const a=b.arms[side];byId['humerus'+side].angle=wrap(a.angle+a.arc*weight);}}
+function beginArmSwing(side){return {side,start:byId['brace'+side].angle,arms:captureArmBalance(),balance:captureBalance(),matchLegs:neutralStance()};}
+// A neutral-start swivel creates matching profile leg configurations. Once the
+// gesture ends, the legs remain independent. Only local FK angles are set.
+function matchProfileLegs(s){
+ if(!s.matchLegs||!feature("matchLegs"))return;
+ const l=shoulderDirection('L'),r=shoulderDirection('R');
+ const direction=Math.sign(l+r);if(!direction)return;
+ const weight=smooth01(1-Math.abs(l-r)/(2*restPhi));
+ const support=(s.balance.pin==='footR'||s.balance.pin==='toeR')?'R':(s.balance.pin==='footL'||s.balance.pin==='toeL')?'L':direction>0?'L':'R',off=support==='R'?'L':'R';
+ const names=['femur','shin','foot'],tips=['shin','foot','toe'];
+ let sourceParent=byId['hip'+support].angle,targetParent=byId['hip'+off].angle;
+ for(let i=0;i<names.length;i++){
+  const a=byId[names[i]+support],b=byId[names[i]+off];
+  const src=restHeading(a.id,tips[i]+support)+sourceParent+a.angle;
+  const rest=restHeading(b.id,tips[i]+off),dst=rest+targetParent+b.angle;
+  const desired=dst+wrap(src-dst)*weight;
+  setBalanceAngle(b,wrap(desired-rest-targetParent));
+  sourceParent+=a.angle;targetParent+=b.angle;
+ }
+}
+function applyArmSwing(s){if(!feature('balance')&&s.matchLegs&&feature('matchLegs'))for(const side of ['R','L'])for(let i=0;i<legIds.length;i++)setBalanceAngle(byId[legIds[i]+side],s.balance.legs[side].angles[i]);const travel=byId['brace'+s.side].angle-s.start;applyArmBalance(s.arms,turnPhase());applyBalance(s.balance,turnPhase(),smooth01(Math.abs(travel)/ARM_SWING_TRAVEL));matchProfileLegs(s);}
+function driveShoulder(id,a){const j=byId[id],side=id.slice(-1),other=side==='L'?'R':'L',hip=byId['hip'+other],before=hipTarget(other,shoulderDirection(side));j.angle=clamp(a,...j.limits);if(feature("crossLink"))hip.angle=clamp(hip.angle+hipTarget(other,shoulderDirection(side))-before,...hip.limits);}
+// Clutch: the visible gaze chooses the nearest front/back branch. Start with the
+// actual linkage pose as an offset from that branch, then ease the offset out.
+function beginTurn(){const current=turnPhase(),effective=faceAngle(),gaze=Math.asin(clamp(effective/FACE_FOLLOW_MAX,-1,1))/D;
+ const alternate=180-gaze, phase=Math.abs(wrap(gaze-current))<=Math.abs(wrap(alternate-current))?gaze:alternate;
+ const base=turnTargets(phase),offset={};for(const id of Object.keys(base))offset[id]=byId[id].angle-base[id];
+ return {phase,offset,arms:captureArmBalance(),balance:captureBalance(),faceOffset:effective-facing.bias,hips:{R:byId.hipR.angle-hipTarget('R',shoulderDirection('L')),L:byId.hipL.angle-hipTarget('L',shoulderDirection('R'))}};}
+function applyTurn(t,travel){const amount=smooth01((1-Math.cos(travel*D))/(1-Math.cos(45*D))),phase=t.phase+travel,goal=turnTargets(phase),w=1-amount;
+ for(const id of Object.keys(goal)){const j=byId[id];j.angle=clamp(goal[id]+w*t.offset[id],...j.limits);}
+ if(feature('crossLink'))for(const side of ['R','L']){const j=byId['hip'+side];j.angle=clamp(hipTarget(side,shoulderDirection(side==='R'?'L':'R'))+w*t.hips[side],...j.limits);}
+ applyArmBalance(t.arms,turnPhase());applyBalance(t.balance,phase,amount);updateFacing();const desired=FACE_FOLLOW_MAX*Math.sin(phase*D);byId.lip.angle=clamp(desired-facing.bias,-2*FACE_FOLLOW_MAX,2*FACE_FOLLOW_MAX);
+}
+// Directional readings are independent of the mechanical contralateral linkage.
+// Normalize to [0,1]: green below .5, purple above .5; continuous saturation reaches full color at .4/.6.
+// The center is grey at .5 (and within RGB rounding); outside the central band the hue is full.
+function directionalPalette(signed,state){
+ if(!evaluatingDetectors&&detectorPaletteCache.has(state))return detectorPaletteCache.get(state);
+ signed=clamp(signed,-1,1);if(Math.abs(signed)<1e-10)signed=0;
+ if(evaluatingDetectors)commitDetector(state,signed);
+ const strength=clamp(Math.abs(signed)/.2,0,1),target=signed>=0?TRUE_COLOR:FALSE_COLOR,opposite=signed>=0?FALSE_COLOR:TRUE_COLOR;
+ function tint(c){return mixColor(GREY_COLOR,c,strength);}
+ const palette={center:tint(target),ring:tint(opposite),value:state.value,reading:signed,position:(signed+1)/2};if(evaluatingDetectors)detectorPaletteCache.set(state,palette);return palette;
+}
+const directionalStates={};
+let evaluatingDetectors=false;
+const detectorPaletteCache=new WeakMap();
+const DETECTOR_MARGIN=1e-6;
+function commitDetector(state,reading,margin=DETECTOR_MARGIN){if(Math.abs(reading)<=margin)state.marginal=true;else{state.value=reading>0;state.marginal=false;}}
+function directionState(id){return directionalStates[id]??(evaluatingDetectors?(directionalStates[id]={value:true,marginal:false}):{value:true,marginal:false});}
+// Relative ordering within each sidekit pair, in its own parent coordinate frame.
+function kitReading(kind,side){
+ const spread=kind==='shoulder'?(shoulderDirection('L')-shoulderDirection('R'))/(2*maxPhi):
+ (Math.sin((HIP_REST+byId.hipR.angle)*D)-Math.sin((-HIP_REST+byId.hipL.angle)*D))/(2*Math.sin(HIP_GAIN*maxPhi*D));
+ return clamp((side==='R'?1:-1)*spread,-1,1);
+}
+function kitColors(){const out={};for(const kind of ['shoulder','hip'])for(const side of ['R','L'])out[kind+side]=sensorPalette(kind,side).center;
+ return out;}
+const SENSOR_BLEND=6, SENSOR_NEUTRAL_TINT=.18;
+// Boolean Bones: orientation/tension-driven green and purple pieces.
+// Boolean Detector: the continuous color transition, not a third truth value.
+const DIGIT_NORMAL=90,DIGIT_EXTRA=22.5,THUMB_TENSION=.75,FINGER_MIN_RATE=.35;
+let neckState={value:true,marginal:false};
+let handTension={R:{offset:0,value:false},L:{offset:0,value:false}};
+function digitSpan(side){return Math.abs(byId['finger'+side].angle-byId['thumb'+side].angle);}
+function tensionOffset(span,sign){return -sign*THUMB_TENSION*smooth01((span-DIGIT_NORMAL)/DIGIT_EXTRA);}
+function setFinger(side,requested){
+ const f=byId['finger'+side],t=byId['thumb'+side],state=handTension[side];
+ const base=t.angle-state.offset;
+ function candidate(a){const sign=Math.sign(a-base)||1,dist=Math.abs(a-base);
+  // Solve the small opposing thumb displacement implicitly so the *total*
+  // opening stays bounded to 112.5 degrees and numerical input remains exact.
+  let lo=0,hi=DIGIT_NORMAL+DIGIT_EXTRA;
+  for(let i=0;i<32;i++){const mid=(lo+hi)/2;if(mid-Math.abs(tensionOffset(mid,sign))<dist)lo=mid;else hi=mid;}
+  const span=Math.min(DIGIT_NORMAL+DIGIT_EXTRA,(lo+hi)/2),offset=tensionOffset(span,sign);
+  return {f:base+sign*span+offset,t:base+offset,offset};
+ }
+ const valid=q=>Math.abs(q.f)<=130+1e-7&&Math.abs(q.t)<=130+1e-7&&Math.abs(q.f+q.t)<=170+1e-7;
+ let q=candidate(requested);
+ if(!valid(q)){let lo=0,hi=1;for(let i=0;i<36;i++){const m=(lo+hi)/2;if(valid(candidate(f.angle+(requested-f.angle)*m)))lo=m;else hi=m;}q=candidate(f.angle+(requested-f.angle)*lo);if(!valid(q))return;}
+ f.angle=clamp(q.f,-130,130);t.angle=clamp(q.t,-130,130);state.offset=q.offset;
+}
+function setThumb(side,requested){const f=byId['finger'+side],t=byId['thumb'+side],state=handTension[side];
+ const maxSpan=Math.max(DIGIT_NORMAL,digitSpan(side));
+ t.angle=clamp(requested,Math.max(f.angle-maxSpan,-170-f.angle,-130),Math.min(f.angle+maxSpan,170-f.angle,130));
+ state.offset=tensionOffset(digitSpan(side),Math.sign(f.angle-t.angle));
+}
+function fingerTravel(j,movement){const side=j.id.slice(-1),other=byId['thumb'+side],span=digitSpan(side);
+ const outward=(j.angle-other.angle)*movement>0;
+ const rate=outward?1-(1-FINGER_MIN_RATE)*smooth01((span-DIGIT_NORMAL)/DIGIT_EXTRA):1;
+ return j.angle+movement*rate;
+}
+function detector(signed,committed){const strength=smooth01(Math.abs(signed)),target=signed>=0?TRUE_COLOR:FALSE_COLOR,opposite=signed>=0?FALSE_COLOR:TRUE_COLOR;
+ const tint=mixColor(GREY_COLOR,committed?TRUE_COLOR:FALSE_COLOR,SENSOR_NEUTRAL_TINT);
+ return {center:mixColor(tint,mixColor(GREY_COLOR,target,strength),smooth01(Math.abs(signed)/.08)),ring:mixColor(GREY_COLOR,opposite,strength),value:committed};}
+function handPalette(side){if(!evaluatingDetectors&&detectorPaletteCache.has(handTension[side]))return detectorPaletteCache.get(handTension[side]);const span=digitSpan(side),state=handTension[side];if(evaluatingDetectors)state.value=span>DIGIT_NORMAL;
+ const palette=detector(span<=DIGIT_NORMAL?(span-DIGIT_NORMAL)/DIGIT_NORMAL:(span-DIGIT_NORMAL)/DIGIT_EXTRA,state.value);if(evaluatingDetectors)detectorPaletteCache.set(state,palette);return palette;}
+// Positional detector utility.
+function positionalPalette(signed,state,margin=.04){
+ signed=clamp(signed,-1,1);
+ if(evaluatingDetectors)commitDetector(state,signed,margin);
+ const target=signed>=0?TRUE_COLOR:FALSE_COLOR, opposite=signed>=0?FALSE_COLOR:TRUE_COLOR;
+ const strength=Math.abs(signed),tint=mixColor(GREY_COLOR,state.value?TRUE_COLOR:FALSE_COLOR,SENSOR_NEUTRAL_TINT);
+ return {center:mixColor(tint,mixColor(GREY_COLOR,target,strength),clamp(strength/margin,0,1)),ring:mixColor(GREY_COLOR,opposite,strength),value:state.value,reading:signed};
+}
+// Faceplate and chin lever share one lateral Boolean detector.
+// Measure the actual rendered face center relative to the chin, in head-local axes.
+// Left is true/purple, right is false/green, and exact center is achromatic grey.
+function faceBonePalette(){
+ const chin=byId.lip,head=byId.head;
+ const radius=80, a=chin.world*D, h=head.world*D;
+ const dx=radius*Math.sin(a),dy=-radius*Math.cos(a);
+ const localX=dx*Math.cos(h)+dy*Math.sin(h);
+ return directionalPalette(-localX/(radius*Math.sin(FACE_FOLLOW_MAX*D)),directionState('faceBone'));
+}
+function neckPalette(){return segmentPalette('neck');}
+
+function mixColor(a,b,t){const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const x=rgb(a),y=rgb(b);return '#'+x.map((v,i)=>Math.round(v+(y[i]-v)*clamp(t,0,1)).toString(16).padStart(2,'0')).join('');}
+function sensorPalette(kind,side){
+ const p=directionalPalette(kitReading(kind,'R'),directionState(kind));
+ return side==='R'?p:{center:p.ring,ring:p.center,value:!p.value,reading:-p.reading,position:1-p.position};
+}
+// Leftward displacement of each directed segment, measured in body-local axes.
+const directionalTips={neck:'head',lumbar:'thorax'};
+for(const side of ['R','L'])for(const [a,b] of [['humerus','forearm'],['forearm','hand'],['femur','shin'],['shin','foot'],['finger','fingerTip'],['thumb','thumbTip']])directionalTips[a+side]=b+side;
+function segmentPalette(id){const a=byId[id],b=byId[directionalTips[id]],dx=b.wx-a.wx,dy=b.wy-a.wy;
+ // The spine expresses torso inclination relative to the fixed vertical plane.
+ const ref=(id==='lumbar'?0:id==='neck'?byId.thorax.world:/^(femur|shin)/.test(id)?byId.pelvis.world:byId.lumbar.world)*D;
+ const reading=-(dx*Math.cos(ref)+dy*Math.sin(ref))/Math.hypot(dx,dy);
+ return directionalPalette(reading,directionState(id));
+}
+// The ankle's local down axis is the knee-to-ankle direction. A toe
+// on its distal semicircle is true; the proximal semicircle is false.
+function footBias(side){const k=byId['shin'+side],a=byId['foot'+side],t=byId['toe'+side];const dx=a.wx-k.wx,dy=a.wy-k.wy,tx=t.wx-a.wx,ty=t.wy-a.wy;return (dx*tx+dy*ty)/(Math.hypot(dx,dy)*Math.hypot(tx,ty));}
+function footPalette(side){return directionalPalette(footBias(side),footState[side]);}
+function sensorKind(id){if(id==='lip')return 'face';if(id==='neck')return 'neck';if(id==='lumbar'||id==='thorax')return 'spine';if(/^(hand|thumb|finger)[RL]$/.test(id))return 'tension';if(/^foot[RL]$/.test(id))return 'foot';if(/^(clavOuter|humerus)[RL]$/.test(id))return 'shoulder';if(/^femur[RL]$/.test(id))return 'hip';if(/^(forearm|shin)[RL]$/.test(id))return 'segment';return null;}
+function postureBias(){
+ if(!feature("posture"))return 0;
+ const l=shoulderDirection('L'),r=shoulderDirection('R');
+ const lateral=sign=>{
+  const gate=smooth01((Math.min(sign*l,sign*r)+SLOUCH_ONSET)/SLOUCH_ONSET);
+  const reach=clamp(sign*(Math.sin(l*D)+Math.sin(r*D))/(2*Math.sin(maxPhi*D)),0,1);
+  return gate*smooth01(reach);
+ };
+ return SLOUCH_MAX*(lateral(1)-lateral(-1));
+}
+function fk(j){const p=byId[j.parent];if(!p){j.wx=j.x;j.wy=j.y;j.world=bodyAngle+j.angle;return;}const a=p.world*D,dx=j.x-p.x,dy=j.y-p.y;j.wx=p.wx+dx*Math.cos(a)-dy*Math.sin(a);j.wy=p.wy+dx*Math.sin(a)+dy*Math.cos(a);const local=j.id==='lumbar'?clamp(j.angle+postureBias(),...j.limits):j.id==='lip'?faceAngle():j.id.startsWith('humerus')?j.angle-byId['swivel'+j.id.slice(-1)].angle:j.angle;j.world=(j.id==='lumbar'?bodyAngle:p.world)+local;}
+// Signed swivel travel is the single driver. The two collar links are
+// the intersection of circles about the hub and shoulder socket. At the
+// vertical folded singularity, switch the elbow branch to continue smoothly.
+function collarLocal(phiDeg){
+ const phi=clamp(phiDeg,-maxPhi,maxPhi)*D;
+ const sx=swivelLen*Math.sin(phi),sy=hubDist-swivelLen*Math.cos(phi);
+ const d=Math.hypot(sx,sy), ux=sx/d,uy=sy/d;
+ const along=(innerLen**2-outerLen**2+d*d)/(2*d);
+ const height=Math.abs(phi)<1e-10?0:Math.sqrt(Math.max(0,innerLen**2-along**2));
+ const branch=phi>=0?1:-1;
+ const ex=along*ux+branch*height*uy,ey=along*uy-branch*height*ux;
+ return {ex,ey,sx,sy,phi:phi/D};
+}
+function collarGeometry(side,drive){
+ const sign=side==='L'?1:-1,w=byId.lumbar,A=byId.thorax;
+ const {ex,ey,sx,sy,phi}=collarLocal(restPhi+sign*drive);
+ const rot=(x,y)=>({x:A.wx+sign*x*Math.cos(w.world*D)-y*Math.sin(w.world*D),y:A.wy+sign*x*Math.sin(w.world*D)+y*Math.cos(w.world*D)});
+ return {E:rot(ex,ey),S:rot(sx,sy),A:{x:A.wx,y:A.wy},swivelAngle:sign*(phi-restPhi)};
+}
+// The hinge has two mirror solutions at most heights. Capture its branch once
+// per drag; only the separate swivel input can deliberately cross the spine.
+// Vertical pointer travel requests height in the spine's local frame, and the
+// actual hinge X follows the closed-chain geometry rather than the cursor.
+function beginHinge(side,drive){
+ const sign=side==='L'?1:-1,phi=clamp(restPhi+sign*drive,-maxPhi,maxPhi);
+ const branch=Math.sign(phi)||sign;
+ return {side,branch,height:collarLocal(phi).ey,frame:byId.lumbar.world*D};
+}
+function hingeDrive(hinge,dy){
+ const target=clamp(hinge.height+dy,collarLocal(0).ey,collarLocal(maxPhi).ey);
+ let lo=0,hi=maxPhi;
+ for(let k=0;k<44;k++){const mid=(lo+hi)/2;if(collarLocal(mid).ey<target)lo=mid;else hi=mid;}
+ const mag=target<=collarLocal(0).ey?0:target>=collarLocal(maxPhi).ey?maxPhi:(lo+hi)/2;
+ const sign=hinge.side==='L'?1:-1;
+ return sign*(hinge.branch*mag-restPhi);
+}
+let pinId="pelvis",pinTarget={x:byId.pelvis.x,y:byId.pelvis.y};
+// Solve the original FK tree, then apply a single rigid translation to hold the selected world anchor.
+function solve(){updateFacing();for(const j of J){const id=j.id,side=id.slice(-1);
+ if(id.startsWith('swivel')&&!id.startsWith('swivelTip')){const g=collarGeometry(side,byId['brace'+side].angle);j.angle=g.swivelAngle;fk(j);}
+ else if(id.startsWith('swivelTip')||id.startsWith('acromion')){const g=collarGeometry(side,byId['brace'+side].angle);j.wx=g.S.x;j.wy=g.S.y;j.world=byId['swivel'+side].world;}
+ else if(id.startsWith('brace')||id.startsWith('clavOuter')){const g=collarGeometry(side,byId['brace'+side].angle),inner=id.startsWith('brace'),a=inner?g.A:g.E,b=inner?g.E:g.S;const rest=Math.atan2(2.5,side==='L'?49.5:-49.5)/D;j.wx=a.x;j.wy=a.y;j.world=Math.atan2(b.y-a.y,b.x-a.x)/D-rest;}
+ else if(id.startsWith('hand')){j.angle=(byId['finger'+side].angle+byId['thumb'+side].angle)/2;fk(j);}
+ else if((id.startsWith('thumb')&&!id.startsWith('thumbTip'))||(id.startsWith('finger')&&!id.startsWith('fingerTip'))){fk(j);j.world=byId['forearm'+side].world+j.angle;}
+ else fk(j);
+}
+ const p=byId[pinId],dx=pinTarget.x-p.wx,dy=pinTarget.y-p.wy;
+ for(const j of J){j.wx+=dx;j.wy+=dy;}
+}
+const stage=document.querySelector('#stage'),body=document.querySelector('#body'),handles=document.querySelector('#handles'),select=document.querySelector('#joint'),angle=document.querySelector('#angle'),pinSelect=document.querySelector('#pin'),pinRing=document.querySelector('#pin-ring');
+const NS='http://www.w3.org/2000/svg';
+function el(tag,attrs={},parent){const node=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);if(parent)parent.append(node);return node;}
+// Fixed world reference from the original ankle centers, independent of pin or pose.
+const GROUND_Y=(byId.footR.y+byId.footL.y)/2, VERTICAL_X=(byId.footR.x+byId.footL.x)/2;
+const CONTACT_TOLERANCE=4; // SVG units; geometric contact only, no ground force or collision.
+const planes=document.querySelector('#reference-planes');
+const groundLine=el('line',{id:'ground-plane',x1:-100,y1:GROUND_Y,x2:1748,y2:GROUND_Y,stroke:FALSE_COLOR,'stroke-width':2.5,'stroke-opacity':.75,'data-boolean':'false'},planes);
+const verticalLine=el('line',{id:'vertical-plane',x1:VERTICAL_X,y1:GROUND_Y,x2:VERTICAL_X,y2:20,stroke:TRUE_COLOR,'stroke-width':2.5,'stroke-opacity':.75,'data-boolean':'true'},planes);
+el('title',{},groundLine).textContent='Ground plane — false';el('title',{},verticalLine).textContent='Vertical plane — true';
+const contactLayer=el('g',{id:'ground-contact-sensors','pointer-events':'none','aria-label':'Foot and toe contact Booleans'},stage);
+// A contact ring is separate from the directional Boolean of the ankle itself.
+const contacts={};
+for(const side of ['R','L']){
+ const group=el('g',{'data-contact-side':side},contactLayer);
+ const ankle=el('circle',{r:15,fill:'none','stroke-width':3,'data-contact':'planted'},group);
+ const toe=el('circle',{r:7,'stroke-width':1.5,'data-contact':'toe-active'},group);
+ const at=el('title',{},ankle),tt=el('title',{},toe);
+ contacts[side]={group,ankle,toe,at,tt};
+}
+function groundContact(side){const a=byId['foot'+side],t=byId['toe'+side];
+ const ankleOn=Math.abs(a.wy-GROUND_Y)<=CONTACT_TOLERANCE;
+ const toeOn=Math.abs(t.wy-GROUND_Y)<=CONTACT_TOLERANCE;
+ const toeActive=toeOn&&!ankleOn;
+ return {ankleOn,toeOn,toeActive,planted:ankleOn||toeOn};
+}
+function renderGround(){contactLayer.style.visibility=feature("groundSensors")?"visible":"hidden";for(const side of ['R','L']){
+ const c=groundContact(side),{group,ankle,toe,at,tt}=contacts[side];
+ const a=byId['foot'+side],t=byId['toe'+side];
+ for(const [node,p] of [[ankle,a],[toe,t]]){node.setAttribute('cx',p.wx);node.setAttribute('cy',p.wy);}
+ ankle.setAttribute('stroke',c.planted?TRUE_COLOR:FALSE_COLOR);
+ toe.setAttribute('fill',c.toeActive?TRUE_COLOR:FALSE_COLOR);toe.setAttribute('stroke',c.toeActive?FALSE_COLOR:TRUE_COLOR);
+ ankle.dataset.boolean=String(c.planted);toe.dataset.boolean=String(c.toeActive);
+ group.dataset.planted=String(c.planted);group.dataset.ankleGrounded=String(c.ankleOn);group.dataset.toeGrounded=String(c.toeOn);group.dataset.toeActive=String(c.toeActive);
+ at.textContent=`Foot ${side}: ${c.planted?'planted (true)':'unplanted (false)'}; ankle ${c.ankleOn?'on':'off'} ground`;
+ tt.textContent=`Toe ${side}: ${c.toeActive?'active (true)':'inactive (false)'}`;
+ }}
+const circle=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}"/>`;
+const path=d=>`<path d="${d}"/>`;
+const poly=points=>`<polygon points="${points}"/>`;
+const rect=(x,y,w,h,rx)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
+const pieces=[];
+function piece(id,markup,mirror=false,accent=false){const node=el('g',{'class':'piece'+(accent?' accent':''),'data-joint':id},body);const inner=el('g',mirror?{transform:'translate(1648 0) scale(-1 1)'}:{},node);inner.innerHTML=markup;pieces.push({id,node});}
+function bridge(ax,ay,bx,by,w){const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),nx=-dy/len*w,ny=dx/len*w;return poly(`${ax+nx},${ay+ny} ${ax-nx},${ay-ny} ${bx-nx},${by-ny} ${bx+nx},${by+ny}`)}
+piece('pelvis',path('M824,953 C808,958 790,968 770,985 C745,1008 735,1032 735,1058 C736,1090 752,1118 780,1132 C800,1140 812,1140 825,1140 C842,1140 862,1138 880,1126 C905,1110 918,1085 918,1058 C918,1030 905,1005 880,980 C862,964 842,956 824,953 Z'));
+// Rigid waist silhouette: the original path is immutable. The mean hip
+// vector gives a local rotation about the shared navel, not a deformation.
+// The authored pelvis and its descendant transforms are independent of this
+// derived visual offset, preserving leg poses and the exclusive anchor.
+const waistNode=pieces[pieces.length-1].node, waistPath=waistNode.querySelector('path'), waistRestPath=waistPath.getAttribute('d');
+function waistProfile(){
+ const root=byId.pelvis,a=root.world*D,c=Math.cos(a),sn=Math.sin(a);
+ const local=j=>{const dx=j.wx-root.wx,dy=j.wy-root.wy;return {x:dx*c+dy*sn,y:-dx*sn+dy*c};};
+ const r=local(byId.femurR),l=local(byId.femurL),x=(r.x+l.x)/2,y=(r.y+l.y)/2;
+ const spread=Math.abs(r.x-l.x),profile=1-clamp(spread/74,0,1);
+ const offset=feature('waistProfile')&&Math.hypot(x,y)>1e-8?Math.atan2(-x,y)/D:0;
+ waistNode.dataset.profile=String(feature('waistProfile')?profile:0);
+ waistNode.dataset.rotationOffset=String(Math.abs(offset)<1e-10?0:offset);
+ waistNode.dataset.widthScale='1';waistNode.dataset.rearOffset='0';waistNode.dataset.hipSpread=String(spread);
+ return Math.abs(offset)<1e-10?0:offset;
+}
+
+for(const s of ['R','L']){const m=s==='L';
+ piece('hip'+s,circle(824,955,10)+poly('833.7,957.3 795.7,1102.3 778.3,1097.7 816.3,952.7')+circle(787,1100,14),m,true);
+ piece('femur'+s,circle(780,1100,38)+poly('814.4,1116.2 671.8,1357.1 650.2,1346.9 745.6,1083.8')+circle(661,1352,12),m);
+ piece('shin'+s,circle(661,1352,24)+poly('683.4,1360.5 557.4,1651.2 540.6,1644.8 638.6,1343.5'),m);
+ piece('foot'+s,circle(548,1650,22)+poly('367.9,1629.9 545.0,1671.8 551.0,1628.2 370.1,1614.1')+circle(369,1622,8),m);
+}
+piece('lumbar',path('M824,652 L844,654 C880,664 912,700 916,760 C919,800 905,860 880,910 C858,945 840,968 824,968 C808,968 790,945 768,910 C743,860 729,800 732,760 C736,700 768,664 804,654 Z'));
+piece('lumbar',circle(824,955,14)+rect(816,675,16,288,8),false,true);
+piece('thorax',circle(824,683,13),false,true);
+for(const s of ['R','L']){const m=s==='R';
+ piece('swivel'+s,circle(824,955,11)+poly('815.5,953.2 830.5,958.8 930.5,690.8 915.5,685.2')+circle(923,688,14),m,true);
+ piece('brace'+s,circle(824,683,11.5)+bridge(824,683,873.5,685.5,11.5)+circle(873.5,685.5,11.5),m,true);
+ piece('clavOuter'+s,circle(873.5,685.5,11.5)+bridge(873.5,685.5,923,688,11.5)+circle(923,688,12),m,true);
+ piece('humerus'+s,circle(923,688,24)+path('M916,686 C940,664 1000,655 1060,658 C1090,660 1110,672 1118,688 C1110,704 1090,716 1060,718 C1000,721 940,712 916,686 Z'),m);
+ piece('forearm'+s,circle(1113,688,14)+path('M1100,688 C1104,678 1112,672 1126,670 L1262,676 C1278,680 1288,684 1290,688 C1288,692 1278,696 1262,700 L1126,706 C1112,704 1104,698 1100,688 Z'),m);
+ 
+ piece('finger'+s,circle(1283,688,14)+path('M1283,674 C1305,674 1360,678 1392,681 L1405,688 L1392,695 C1360,698 1305,702 1283,702 C1275,702 1269,696 1269,688 C1269,680 1275,674 1283,674 Z'),m);
+ piece('thumb'+s,circle(1283,688,13)+path('M1283,675 C1302,675 1335,679 1356,682 L1368,688 L1356,694 C1335,697 1302,701 1283,701 C1276,701 1270,695 1270,688 C1270,681 1276,675 1283,675 Z'),m);
+}
+for(const s of ['R','L'])piece('hand'+s,circle(1283,688,8)+rect(1283,685,39,6,3),s==='R',true);
+piece('neck',rect(800,598,48,109,24));
+piece('head',rect(789,565,70,45,22)+path('M824,468 C870,468 878,520 878,545 C878,590 866,612 850,620 C840,625 832,626 824,626 C816,626 808,625 798,620 C782,612 770,590 770,545 C770,520 778,468 824,468 Z'));
+piece('lip',circle(824,540,30),false,true);
+const faceNode=pieces.find(p=>p.id==='lip').node, skullNode=pieces.find(p=>p.id==='head').node;
+const faceDisc=faceNode.querySelector('circle');
+// The chin-to-medallion lever shares the faceplate transform and depth layer.
+const faceBone=el('g',{'data-bone':'Boolean Bone','data-detector':'Boolean Detector','data-overlay-for':'faceplate','pointer-events':'none','stroke':'#16001e','stroke-width':'1.2'},faceNode);
+faceBone.innerHTML=circle(824,620,8)+bridge(824,620,824,540,7)+circle(824,540,7);
+faceNode.insertBefore(faceBone,faceNode.firstChild);
+// Inlaid Boolean Bones share the swivel's rigid axis, tapered body and rounded ends.
+// Store rest-space endpoints so every overlay inherits exactly the original FK transform.
+const booleanOverlays=[];
+function addBooleanOverlay(id,tip,length=null){
+ const j=byId[id], t=byId[tip], host=pieces.find(p=>p.id===id).node;
+ let dx=t.x-j.x,dy=t.y-j.y;const d=Math.hypot(dx,dy);if(length!==null){dx*=length/d;dy*=length/d;}
+ const x=j.x+dx,y=j.y+dy;
+ const g=el('g',{'data-bone':'Boolean Bone','data-detector':'Boolean Detector','data-overlay-for':id,'pointer-events':'none','stroke':'#16001e','stroke-width':'1.2'},host);
+ // A narrow swivel-like link, contained within the original cardboard shape.
+ const w=id.startsWith('hand')?2.4: id.startsWith('finger')||id.startsWith('thumb')?3.2: id.startsWith('foot')?5:7.5;
+ const len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+ const endInset=id.startsWith('finger')||id.startsWith('thumb')?8:id.startsWith('hand')?3:0;
+ const bx=x-ux*endInset,by=y-uy*endInset;
+ g.innerHTML=circle(j.x,j.y,w+1)+bridge(j.x,j.y,bx,by,w)+circle(bx,by,w);
+ booleanOverlays.push({id,g});
+}
+for(const side of ['R','L']){
+ for(const [a,b] of [['humerus','forearm'],['forearm','hand'],['femur','shin'],['shin','foot'],['foot','toe'],['finger','fingerTip'],['thumb','thumbTip']])addBooleanOverlay(a+side,b+side);
+ addBooleanOverlay('hand'+side,'fingerTip'+side,39);
+}
+addBooleanOverlay('neck','head');
+function paintBooleanOverlays(colors){for(const {id,g} of booleanOverlays){const side=id.slice(-1);let palette;
+ if(id==='neck')palette=neckPalette();
+ else if(id.startsWith('foot'))palette=footPalette(side);
+ else if(id.startsWith('hand'))palette=handPalette(side);
+ else palette=segmentPalette(id);
+ const tension=feature('legTension')&&/^(femur|shin|foot)[RL]$/.test(id)?lowerTension(side)[id.startsWith('femur')?'hip':id.startsWith('shin')?'knee':'ankle']:0;g.style.fill=tension?mixColor(palette.center,'#ffffff',.32*tension):palette.center;g.dataset.tension=String(tension);g.dataset.orientation=String(palette.value);
+}}
+
+
+faceNode.insertAdjacentHTML('beforeend', `<g id="face-projection" aria-label="&lt;-&gt;" transform="translate(810 534.4) scale(2)" fill="#e1c9fa" pointer-events="none" shape-rendering="crispEdges"><path data-character="0" transform="translate(0.0 0)" d="M3.2 0h0.8v0.8h-0.8z M2.4 0.8h0.8v0.8h-0.8z M1.6 1.6h0.8v0.8h-0.8z M0.8 2.4h0.8v0.8h-0.8z M1.6 3.2h0.8v0.8h-0.8z M2.4 4h0.8v0.8h-0.8z M3.2 4.8h0.8v0.8h-0.8z"/><path data-character="1" transform="translate(4.8 0)" d="M0 2.4h0.8v0.8h-0.8z M0.8 2.4h0.8v0.8h-0.8z M1.6 2.4h0.8v0.8h-0.8z M2.4 2.4h0.8v0.8h-0.8z M3.2 2.4h0.8v0.8h-0.8z"/><path data-character="2" transform="translate(9.6 0)" d="M0 0h0.8v0.8h-0.8z M0.8 0.8h0.8v0.8h-0.8z M1.6 1.6h0.8v0.8h-0.8z M2.4 2.4h0.8v0.8h-0.8z M1.6 3.2h0.8v0.8h-0.8z M0.8 4h0.8v0.8h-0.8z M0 4.8h0.8v0.8h-0.8z"/></g>`);
+const projection=document.querySelector('#face-projection');
+const projectionChars=[...projection.querySelectorAll('[data-character]')];
+let projectionState='ready', projectionEpoch=0, previousFaceAngle=0, previousFaceFront=true;
+let verticalTrue=true, lastFaceSide=1;
+function projectionCount(n){projectionChars.forEach((p,i)=>p.style.display=i<n?'':'none');projection.dataset.remaining=String(n);projection.setAttribute('aria-hidden',String(n===0));}
+function resetProjection(){projectionEpoch++;projectionState='ready';previousFaceAngle=0;previousFaceFront=true;verticalTrue=true;lastFaceSide=1;projectionCount(projectionChars.length);}
+function eraseProjection(){if(projectionState!=='ready')return;projectionState='erasing';const epoch=++projectionEpoch;
+ requestAnimationFrame(()=>{if(epoch!==projectionEpoch)return;projectionCount(Math.ceil(projectionChars.length/2));
+ requestAnimationFrame(()=>{if(epoch!==projectionEpoch)return;projectionCount(0);projectionState='erased';});});}
+function trackFaceMovement(){const a=faceAngle(), moved=Math.abs(a-previousFaceAngle)>1e-7;
+ if(moved){const heightDelta=Math.abs(a)-Math.abs(previousFaceAngle);if(Math.abs(heightDelta)>1e-7)verticalTrue=heightDelta<0;if(Math.abs(a)>1e-7)lastFaceSide=Math.sign(a);}
+ if(moved||facing.front!==previousFaceFront)eraseProjection();
+ previousFaceAngle=a;previousFaceFront=facing.front;faceNode.dataset.vertical=String(verticalTrue);stage.dataset.faceVertical=String(verticalTrue);
+}
+resetProjection();
+
+function renderFacing(){
+ if(facing.front){if(skullNode.nextElementSibling!==faceNode)skullNode.after(faceNode);}
+ else if(faceNode.nextElementSibling!==skullNode)skullNode.before(faceNode);
+ stage.dataset.facing=facing.view;
+ stage.dataset.faceLayer=facing.front?'front':'back';
+ stage.dataset.favorsLeft=String(facing.favorsLeft);stage.dataset.shoulderOrder=String(orderState.shoulder.value);
+ faceNode.dataset.layer=stage.dataset.faceLayer;
+}
+
+const dots=J.filter(j=>!j.id.startsWith('brace')).map(j=>{const socket=j.id.startsWith('humerus'),linked=j.id.startsWith('clavOuter'),node=el('circle',{r:j.locked&&!linked?5:9,class:j.locked&&!linked?'tip':'handle',...(linked?{'data-joint':'brace'+j.id.slice(-1)}:socket?{'data-joint':'swivel'+j.id.slice(-1)}:j.locked?{}:{'data-joint':j.id})},handles);el('title',{},node).textContent=linked?'Collar hinge (vertical drag)':socket?'Shoulder swivel (crossover)':j.label;return {j,node};});
+for(const j of J.filter(j=>!j.locked)){const option=document.createElement('option');option.value=j.id;option.textContent=j.label;select.append(option);}
+let selected='lumbar',drag=null;
+// Whole-pose lateral signal. Balanced bilateral rest landmarks cancel exactly.
+// Measured relative to navel in world axes; shoulder convergence contributes
+// independently of the counterweight in the lower body.
+function assetBias(){
+ const root=byId.pelvis,ids=['thorax','head','humerusR','humerusL','forearmR','forearmL','handR','handL','femurR','femurL','shinR','shinL','footR','footL'];
+ const lateral=-ids.reduce((sum,id)=>sum+byId[id].wx-root.wx,0)/ids.length/160;
+ const shoulders=-(shoulderDirection('L')+shoulderDirection('R'))/(2*TURN_SIDE);
+ return clamp(.65*lateral+.35*shoulders,-1,1);
+}
+function paintAssets(){
+ const reading=assetBias(),p=directionalPalette(reading,directionState('asset'));
+ const color=mixColor('#282828',reading>=0?'#321b40':'#153723',clamp(Math.abs(reading)/.2,0,1));
+ stage.dataset.assetBias=String(p.reading);stage.dataset.assetOrientation=String(p.value);
+ for(const {id,node} of pieces){if(node.classList.contains('accent')||/^(finger|thumb)/.test(id))continue;
+  const inner=node.firstElementChild;inner.style.fill=color;node.dataset.assetColor=color;
+  // Use the original silhouette only, so Boolean Bones and rings stay crisp.
+  inner.style.setProperty('--pose-halo',Math.abs(reading)>1e-10?`drop-shadow(0 0 7px ${p.center}66)`:'none');inner.classList.add('asset-silhouette');
+ }
+}
+// Loinclamps: passive fixed-length links between the actual femur sockets.
+// Equal hip radii make the inward radial bisector a continuous hinge branch,
+// even when the two sockets coincide or cross. No pose state is written.
+const LOIN_RADIUS=Math.hypot(byId.femurR.x-byId.pelvis.x,byId.femurR.y-byId.pelvis.y);
+const LOIN_MAX_DIFF=Math.max(...byId.hipR.limits.flatMap(r=>byId.hipL.limits.map(l=>Math.abs(2*HIP_REST+r-l))));
+const LOIN_LENGTH=LOIN_RADIUS*Math.sin(Math.min(180,LOIN_MAX_DIFF)*D/2)+2;
+function loinGeometry(A,B,O){
+ const mx=(A.x+B.x)/2,my=(A.y+B.y)/2,dx=B.x-A.x,dy=B.y-A.y,d=Math.hypot(dx,dy);
+ const h=Math.sqrt(Math.max(0,LOIN_LENGTH**2-d*d/4));
+ let nx=O.x-mx,ny=O.y-my,n=Math.hypot(nx,ny);
+ if(n<1e-9){nx=-dy;ny=dx;n=Math.hypot(nx,ny)||1;}
+ return {x:mx+h*nx/n,y:my+h*ny/n,d};
+}
+const loinLayer=el('g',{id:'loinclamps','pointer-events':'none','aria-label':'Loinclamps — passive Boolean linkage','data-reactive':'true'},body);
+const loinLinks=['R','L'].map(side=>el('line',{'data-bone':'Boolean Bone','data-loinclamp':side,'stroke-width':12,'stroke-linecap':'round'},loinLayer));
+const loinHinge=el('circle',{r:8,stroke:'#16001e','stroke-width':2,'data-active':'false'},loinLayer);
+function renderLoinclamps(){
+ const root=byId.pelvis,A={x:byId.femurR.wx,y:byId.femurR.wy},B={x:byId.femurL.wx,y:byId.femurL.wy};
+ const E=loinGeometry(A,B,{x:root.wx,y:root.wy});
+ [A,B].forEach((p,i)=>{const line=loinLinks[i],ref=root.world*D;
+ const reading=-((p.x-E.x)*Math.cos(ref)+(p.y-E.y)*Math.sin(ref))/LOIN_LENGTH;
+ const palette=directionalPalette(reading,directionState('loin'+i));
+ for(const [k,v] of Object.entries({x1:p.x,y1:p.y,x2:E.x,y2:E.y,stroke:palette.center}))line.setAttribute(k,v);
+ line.dataset.reading=String(palette.reading);line.dataset.detector='Boolean Detector';});
+ loinHinge.setAttribute('cx',E.x);loinHinge.setAttribute('cy',E.y);loinHinge.setAttribute('fill',GREY_COLOR);
+ loinLayer.dataset.linkLength=String(LOIN_LENGTH);
+}
+function evaluateDetectors(){
+ evaluatingDetectors=true;
+ try{
+  resolveOrder(orderState.hip,(HIP_REST+byId.hipR.angle)-(-HIP_REST+byId.hipL.angle));
+  for(const kind of ['shoulder','hip'])sensorPalette(kind,'R');
+  for(const id of Object.keys(directionalTips))segmentPalette(id);
+  faceBonePalette();directionalPalette(assetBias(),directionState('asset'));
+  for(const side of ['R','L']){footPalette(side);handPalette(side);}
+  const root=byId.pelvis,A=byId.femurR,B=byId.femurL,E=loinGeometry({x:A.wx,y:A.wy},{x:B.wx,y:B.wy},{x:root.wx,y:root.wy});
+  [A,B].forEach((p,i)=>directionalPalette(-((p.wx-E.x)*Math.cos(root.world*D)+(p.wy-E.y)*Math.sin(root.world*D))/LOIN_LENGTH,directionState('loin'+i)));
+ }finally{evaluatingDetectors=false;}
+}
+function render(){renderLoinclamps();const waistOffset=waistProfile();renderGround();renderFacing();const colors=kitColors();const fb=faceBonePalette(),fp=fb;paintBooleanOverlays(colors);paintAssets();faceBone.style.fill=fb.center;for(const shape of faceBone.children){shape.style.fill=fb.center;shape.style.stroke='#16001e';shape.style.strokeWidth='1.2';}faceBone.dataset.orientation=String(fb.value);faceBone.dataset.reading=String(fb.reading);faceBone.dataset.position=String(fb.position);stage.dataset.balance=String(feature('balance')?balanceReading:0);stage.dataset.supportLeg=feature('balance')?balanceSupport:'none';stage.dataset.offLeg=feature('balance')?balanceOff:'none';faceDisc.style.fill=fp.center;faceDisc.dataset.reading=String(fp.reading);faceDisc.dataset.detector="Boolean Detector";faceDisc.dataset.orientation=String(fp.value);faceDisc.style.stroke=fp.ring;faceDisc.style.strokeWidth='4';faceNode.dataset.orientation=String(fp.value);faceNode.dataset.detector='Boolean Detector';stage.dataset.hipOrder=String(orderState.hip.value);for(const {id,node} of pieces){const j=byId[id],side=id.slice(-1);if(id==='lumbar'&&node.classList.contains('accent')){const sp=segmentPalette('lumbar');node.style.fill=sp.center;node.dataset.bone='Boolean Bone';node.dataset.detector='Boolean Detector';node.dataset.orientation=String(sp.value);node.dataset.reading=String(sp.reading);}const color=colors[(id.startsWith('swivel')||id.startsWith('brace')||id.startsWith('clavOuter')?'shoulder':id.startsWith('hip')?'hip':'')+side];if(color){node.style.fill=color;node.dataset.bone='Boolean Bone';node.dataset.detector='Boolean Detector';}if(/^(hand|thumb|finger)[RL]$/.test(id)){const h=handPalette(side);node.style.fill=h.center;node.dataset.bone='Boolean Bone';node.dataset.tension=String(h.value);node.dataset.detector='Boolean Detector';}if(id.startsWith('brace')||id.startsWith('clavOuter')){const g=collarGeometry(side,byId['brace'+side].angle),inner=id.startsWith('brace'),a=inner?g.A:g.E,b=inner?g.E:g.S;node.removeAttribute('transform');node.setAttribute('data-joint','brace'+side);node.innerHTML=circle(a.x,a.y,11.5)+bridge(a.x,a.y,b.x,b.y,11.5)+circle(b.x,b.y,11.5);node.classList.toggle('active',selected==='brace'+side);}else{node.setAttribute('transform',`translate(${j.wx} ${j.wy}) rotate(${j.world+(node===waistNode?waistOffset:0)}) translate(${-j.x} ${-j.y})`);node.classList.toggle('active',id===selected);}}for(const {j,node} of dots){node.setAttribute('cx',j.wx);node.setAttribute('cy',j.wy);const kind=sensorKind(j.id);if(kind){const sensor=kind==='face'?fp:kind==='neck'?neckPalette():kind==='spine'?segmentPalette('lumbar'):kind==='segment'?segmentPalette(j.id):kind==='tension'?handPalette(j.id.slice(-1)):kind==='foot'?footPalette(j.id.slice(-1)):sensorPalette(kind,j.id.slice(-1));node.dataset.orientation=String(sensor.value);if(sensor.reading!==undefined)node.dataset.reading=String(sensor.reading);node.dataset.detector='Boolean Detector';node.style.fill=sensor.center;node.style.stroke=sensor.ring;node.style.strokeWidth='3.5';node.dataset.sensorKind=kind;}node.classList.toggle('active',j.id===selected||j.id.startsWith('humerus')&&selected==='swivel'+j.id.slice(-1)||j.id.startsWith('clavOuter')&&selected==='brace'+j.id.slice(-1));}pinRing.setAttribute("cx",byId[pinId].wx);pinRing.setAttribute("cy",byId[pinId].wy);}
+function sync(){solve();evaluateDetectors();trackFaceMovement();render();const j=byId[selected];select.value=selected;const role=document.querySelector('#elbow-role');role.hidden=!isElbow(j);role.textContent=isElbow(j)?(j.reversed?'Reversed elbow':'Normal elbow'):'';if(wraps(j)){angle.removeAttribute('min');angle.removeAttribute('max');}else{const bounds=j.id==='lip'?[-2*FACE_FOLLOW_MAX,2*FACE_FOLLOW_MAX]:isElbow(j)?elbowInputLimits(j):ordinaryBounds(j);angle.min=bounds[0];angle.max=bounds[1];}angle.step=j.id.startsWith('swivel')||j.id.startsWith('brace')?'any':'0.25';angle.value=Number(j.angle.toFixed(2));angle.title=j.id==='lumbar'?`Manual torso angle; shoulder posture offset ${postureBias().toFixed(2)}° (combined angle limited to ±45°)`:j.id==='lip'?`Manual faceplate angle; shoulder offset ${facing.bias.toFixed(2)}°, effective angle ${faceAngle().toFixed(2)}° (limited to ±${FACE_FOLLOW_MAX}°)`:'Local joint angle';}
+function setAngle(j,a){const side=j.id.slice(-1),id=j.id;if(isElbow(j))return setElbow(j,a);if(!id.startsWith('swivel')&&!id.startsWith('brace'))a=Math.round(a*4)/4;
+ if(id.startsWith('hand')){const f=byId['finger'+side],t=byId['thumb'+side],m=(f.angle+t.angle)/2,bound=Math.min(85,130-Math.abs(f.angle-t.angle)/2),shift=clamp(a,-bound,bound)-m;f.angle+=shift;t.angle+=shift;return;}
+ if(/^finger[RL]$/.test(id)){setFinger(side,a);return;}if(/^thumb[RL]$/.test(id)){setThumb(side,a);return;}
+ if(id.startsWith('swivel')||id.startsWith('brace')){driveShoulder('brace'+side,a);return;}
+ j.angle=wraps(j)?wrap(a):id==='lip'?clamp(a,-2*FACE_FOLLOW_MAX,2*FACE_FOLLOW_MAX):ordinaryLimit(j,a);
+}
+function point(e){const p=stage.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const q=p.matrixTransform(stage.getScreenCTM().inverse());return {x:q.x,y:q.y};}
+function rotationPivot(j){return j;}
+function bearing(p,j){const q=rotationPivot(j);return Math.atan2(p.y-q.wy,p.x-q.wx)*180/Math.PI;}
+function pivotDistance(p,j){const q=rotationPivot(j);return Math.hypot(p.x-q.wx,p.y-q.wy);}
+function delta(a,b){return ((a-b+540)%360)-180;}
+// Modifier priority: right ankle, left ankle, navel. Anchor is temporary for the gesture.
+const isMac=/Mac|iPhone|iPad|iPod/.test(navigator.userAgentData?.platform||navigator.platform);
+function modifierAnchor(e){if(isMac){if(e.metaKey)return 'footR';if(e.ctrlKey)return 'footL';}else{if(e.ctrlKey)return 'footR';if(e.altKey)return 'footL';}return e.shiftKey?'pelvis':null;}
+function setPin(id){const q=byId[id];pinTarget={x:q.wx,y:q.wy};pinId=id;pinSelect.value=id;}
+stage.addEventListener('contextmenu',e=>e.preventDefault());
+bindEdit(stage,'pointerdown','begin',e=>{if(e.button!==0)return;const target=e.target.closest('[data-joint]');if(!target)return;e.preventDefault();
+ const faceTarget=target.dataset.joint==='lip'||(!facing.front&&target.dataset.joint==='head');const faceTurn=faceTarget&&e.shiftKey&&!e.metaKey&&!e.ctrlKey&&!e.altKey;
+ if(faceTurn){selected='lip';sync();const j=byId.lip,p=point(e),pivot={x:j.wx,y:j.wy};const b=Math.atan2(p.y-pivot.y,p.x-pivot.x)/D;drag={id:e.pointerId,j,faceGesture:true,turn:beginTurn(),pivot,prev:b,accum:0,waiting:Math.hypot(p.x-pivot.x,p.y-pivot.y)<18};stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');return;}
+ const anchor=modifierAnchor(e),priorPin=pinId;
+ if(anchor)setPin(anchor);else selected=target.dataset.joint;
+ sync();const j=anchor?byId[anchor]:byId[selected],p=point(e);
+ drag={id:e.pointerId,j,faceGesture:!anchor&&j.id==='lip',start:p,whole:!!anchor,priorPin,hinge:!anchor&&j.id.startsWith('brace')?beginHinge(j.id.slice(-1),j.angle):null,armSwing:!anchor&&/^(swivel|brace)[RL]$/.test(j.id)?beginArmSwing(j.id.slice(-1)):null,prev:bearing(p,j),accum:anchor?bodyAngle:j.id==='lip'?faceAngle():j.angle,waiting:pivotDistance(p,j)<18};
+ stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');});
+bindEdit(stage,'pointermove','move',e=>{if(!drag||e.pointerId!==drag.id)return;const p=point(e),j=drag.j;
+ if(drag.faceGesture){const shift=e.shiftKey&&!e.metaKey&&!e.ctrlKey&&!e.altKey;if(shift!==!!drag.turn){const q={x:j.wx,y:j.wy};drag.turn=shift?beginTurn():null;drag.pivot=q;drag.prev=bearing(p,j);drag.accum=shift?0:faceAngle();drag.waiting=pivotDistance(p,j)<18;return;}}
+ if(drag.turn){const q=drag.pivot;if(Math.hypot(p.x-q.x,p.y-q.y)<10)return;const b=Math.atan2(p.y-q.y,p.x-q.x)/D;if(drag.waiting){drag.prev=b;drag.waiting=false;return;}drag.accum+=delta(b,drag.prev);drag.prev=b;applyTurn(drag.turn,drag.accum);sync();return;}
+ if(drag.hinge){const h=drag.hinge,dy=-(p.x-drag.start.x)*Math.sin(h.frame)+(p.y-drag.start.y)*Math.cos(h.frame);const apex=collarLocal(0).ey;
+  setAngle(j,hingeDrive(h,dy));if(drag.armSwing)applyArmSwing(drag.armSwing);sync();
+  // Rebase the same captured pointer at the exact folded limit, then use the
+  // ordinary torso FK drag path. No angle or pose is injected on handoff.
+  if(dy<0&&h.height+dy<=apex+1e-7){const torso=byId.lumbar;const capturedSwing=drag.armSwing;drag.hinge=null;drag.armSwing=null;drag.j=torso;selected=torso.id;drag.torsoHandoff={frame:h.frame,start:drag.start,height:h.height,apex,angle:torso.angle,hinge:h,armSwing:capturedSwing};setAngle(torso,torso.angle+(h.height+dy-apex)*.25);sync();}
+  return;}
+ if(drag.torsoHandoff){const t=drag.torsoHandoff,dy=-(p.x-t.start.x)*Math.sin(t.frame)+(p.y-t.start.y)*Math.cos(t.frame);setAngle(j,t.angle+Math.min(0,t.height+dy-t.apex)*.25);
+ if(t.height+dy>=t.apex){drag.j=byId['brace'+t.hinge.side];selected=drag.j.id;drag.hinge=t.hinge;drag.armSwing=t.armSwing;drag.torsoHandoff=null;setAngle(drag.j,hingeDrive(t.hinge,dy));if(drag.armSwing)applyArmSwing(drag.armSwing);}
+ sync();return;}
+ if(pivotDistance(p,j)<10)return;const b=bearing(p,j);if(drag.waiting){drag.prev=b;drag.waiting=false;return;}const movement=delta(b,drag.prev);drag.accum=!drag.whole&&isUpperArm(j)?shoulderTravel(drag.accum,movement):!drag.whole&&/^finger[RL]$/.test(j.id)?fingerTravel(j,movement):!drag.whole&&feature('legPerspective')&&/^shin[RL]$/.test(j.id)?drag.accum+kneeTravel(j,movement):drag.accum+movement;drag.prev=b;
+ if(drag.whole){bodyAngle=wrap(drag.accum);sync();return;}
+ drag.accum=wraps(j)?wrap(drag.accum):clamp(drag.accum,...(isElbow(j)?elbowInputLimits(j):ordinaryBounds(j)));const flipped=j.id==='lip'? (j.angle=drag.accum-facing.bias,false):setAngle(j,drag.accum);if(flipped||/^finger[RL]$/.test(j.id))drag.accum=j.angle;if(drag.armSwing)applyArmSwing(drag.armSwing);sync();});
+function stop(e){if(drag&&e.pointerId===drag.id){if(drag.whole)setPin(drag.priorPin);else settleElbow(drag.j);drag=null;stage.classList.remove('dragging');sync();}}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])bindEdit(stage,type,'end',stop);
+select.addEventListener('change',()=>{selected=select.value;sync();});
+bindEdit(angle,'change','angle',()=>{if(angle.value!==''&&Number.isFinite(angle.valueAsNumber)){const j=byId[selected],s=/^(swivel|brace)[RL]$/.test(j.id)?beginArmSwing(j.id.slice(-1)):null;setAngle(j,angle.valueAsNumber);if(s)applyArmSwing(s);settleElbow(j);}sync();});
+bindEdit(pinSelect,'change','pin',()=>{if(!['pelvis','footL','footR','toeL','toeR'].includes(pinSelect.value))return;const next=byId[pinSelect.value];pinTarget={x:next.wx,y:next.wy};pinId=next.id;sync();});
+// Keyboard gaze uses the same rigid chin arc as pointer input. W/D are
+// the requested vertical pair, while arrows provide all four directions.
+bindEdit(document,'keydown','keyboard',e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||drag||e.target.closest('input,select,textarea,[contenteditable=true]'))return;
+ const k=e.key.toLowerCase();if(!['w','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k))return;
+ e.preventDefault();const current=faceAngle(),step=2;let next=current;
+ if(k==='arrowleft')next=current-step;else if(k==='arrowright')next=current+step;
+ else if(k==='w'||k==='arrowup'){next=Math.sign(current)*Math.max(0,Math.abs(current)-step);verticalTrue=true;}
+ else {next=(Math.sign(current)||lastFaceSide)*Math.min(FACE_FOLLOW_MAX,Math.abs(current)+step);verticalTrue=false;}
+ selected='lip';byId.lip.angle=clamp(next,-FACE_FOLLOW_MAX,FACE_FOLLOW_MAX)-facing.bias;sync();
+});
+const FULL_VIEW='100 350 1448 1400', HEAD_VIEW='580 350 488 380';
+function frameHead(enabled){planes.style.display=enabled?'none':'';contactLayer.style.display=enabled?'none':'';stage.setAttribute('viewBox',enabled?HEAD_VIEW:FULL_VIEW);document.querySelector('#reset-labels').style.display=enabled?'':'none';}
+document.querySelector('#fit').addEventListener('click',()=>{frameHead(false);const b=body.getBBox(),v=[100,350,1548,1750],pad=55;const x=Math.min(v[0],b.x-pad),y=Math.min(v[1],b.y-pad),r=Math.max(v[2],b.x+b.width+pad),bottom=Math.max(v[3],b.y+b.height+pad);stage.setAttribute('viewBox',`${x} ${y} ${r-x} ${bottom-y}`);});
+bindEdit(document.querySelector('#reset'),'click','reset',()=>{for(const j of J){j.angle=j.initial;if(isElbow(j)){j.reversed=false;updateElbowLimits(j);}}bodyAngle=0;for(const k of Object.keys(directionalStates))delete directionalStates[k];balanceReading=0;balanceSupport='pelvis';balanceOff='none';for(const side of ['R','L'])for(const id of ['femur','shin']){const j=byId[id+side];j.limits=[...j.balanceRestLimits];}facing={front:true,favorsLeft:true,marginal:false,view:'front',bias:0};orderState={shoulder:{value:true,marginal:false},hip:{value:true,marginal:false}};pinId='pelvis';pinTarget={x:byId.pelvis.x,y:byId.pelvis.y};pinSelect.value=pinId;footState={R:{value:true,marginal:false},L:{value:true,marginal:false}};handTension={R:{offset:0,value:false},L:{offset:0,value:false}};neckState={value:true,marginal:false};resetProjection();sync();frameHead(true);});
+/* CONTROL ALGEBRA v1 — additive compatibility layer. All legacy mechanical
+   commands remain proposal producers. A proposal either commits in full or is
+   rolled back. Rendered world transforms never become authored input. */
+const clone=o=>JSON.parse(JSON.stringify(o));
+const deepFreeze=o=>{Object.freeze(o);for(const v of Object.values(o))if(v&&typeof v==='object'&&!Object.isFrozen(v))deepFreeze(v);return o;};
+const authored=J.filter(j=>!j.locked&&!/^(swivel|hand)[RL]$/.test(j.id));
+const rigSpec=deepFreeze(Object.fromEntries(J.map(j=>[j.id,{parent:j.parent,rest:[j.x,j.y],initial:j.initial,limits:[...j.limits],locked:j.locked,mirror:/[RL]$/.test(j.id)?j.id.slice(0,-1)+(j.id.endsWith('R')?'L':'R'):j.id}])));
+function descendants(roots){const set=new Set(roots);let changed=true;while(changed){changed=false;for(const j of J)if(set.has(j.parent)&&!set.has(j.id)){set.add(j.id);changed=true;}}return [...set];}
+const chains=deepFreeze({upperBody:descendants(['lumbar']),lowerBody:['pelvis',...descendants(['hipR','hipL'])],waist:['pelvis','hipR','hipL'],rightArm:descendants(['swivelR','braceR']),leftArm:descendants(['swivelL','braceL']),rightLeg:descendants(['hipR']),leftLeg:descendants(['hipL']),head:descendants(['neck'])});
+const scopesFor=(id,channel='rotation')=>[['rig',controlProfile.global],...Object.entries(chains).filter(([,ids])=>ids.includes(id)).map(([key])=>['chain:'+key,controlProfile.chains[key]]),['joint:'+id,controlProfile.joints[id]],['channel:'+id+'.'+channel,controlProfile.channels[id]?.[channel]]];
+function resolveCapability(id,channel='rotation',key='edit'){const scopes=scopesFor(id,channel);const denied=scopes.filter(([,s])=>s?.[key]===false).map(([name])=>name);return {allowed:!denied.length,denied,scopes:scopes.map(([name,s])=>[name,s?.[key]??'inherit'])};}
+function resolvePolicy(id,channel='rotation'){const hit=scopesFor(id,channel).reverse().find(([,s])=>s?.limit!==undefined);return {value:hit?.[1].limit??'native',source:hit?.[0]??'default'};}
+const ordinary=j=>/^(lumbar|thorax|neck|head|femur[RL]|shin[RL]|hip[RL])$/.test(j.id);
+function ordinaryBounds(j){if(!ordinary(j))return j.limits;const p=resolvePolicy(j.id).value;return p==='off'||p==='soft'?[-180,180]:j.limits;}
+function ordinaryLimit(j,a){if(!ordinary(j))return clamp(a,...j.limits);const p=resolvePolicy(j.id).value;if(p==='off')return clamp(a,-180,180);if(p==='soft'){const [lo,hi]=j.limits;if(a<lo)return Math.max(-180,lo-12*(1-Math.exp((a-lo)/12)));if(a>hi)return Math.min(180,hi+12*(1-Math.exp((hi-a)/12)));}return clamp(a,...j.limits);}
+// Pose snapshot: canonical angles and the minimal state required to replay a
+// latched reversal or tie. No world matrices, contact flags or detector colors.
+function poseSnapshot(){return {angles:Object.fromEntries(authored.map(j=>[j.id,j.angle])),bodyAngle,pin:{id:pinId,target:{...pinTarget}},elbows:Object.fromEntries(['R','L'].map(s=>[s,byId['forearm'+s].reversed])),legBounds:Object.fromEntries(['R','L'].flatMap(s=>['femur','shin'].map(k=>[k+s,[...byId[k+s].limits]]))),thumbOffsets:Object.fromEntries(['R','L'].map(s=>[s,handTension[s].offset])),memory:{seed:tieSeed,facing:{front:facing.front,favorsLeft:facing.favorsLeft,marginal:facing.marginal},order:clone(orderState),direction:clone(directionalStates),foot:clone(footState),neck:clone(neckState),verticalTrue,lastFaceSide}};}
+function snapshot(){return {version:1,rig:'Bytruvyus-FK-41',pose:poseSnapshot(),profile:clone(controlProfile)};}
+function core(p){return JSON.stringify({angles:p.angles,bodyAngle:p.bodyAngle,pin:p.pin,elbows:p.elbows,legBounds:p.legBounds,thumbOffsets:p.thumbOffsets});}
+function same(a,b){return core(a.pose)===core(b.pose)&&JSON.stringify(a.profile)===JSON.stringify(b.profile);}
+function restore(s){const p=s.pose;controlProfile=clone(s.profile);for(const j of authored)j.angle=p.angles[j.id];bodyAngle=p.bodyAngle;pinId=p.pin.id;pinTarget={...p.pin.target};pinSelect.value=pinId;for(const side of ['R','L']){const j=byId['forearm'+side];j.reversed=p.elbows[side];updateElbowLimits(j);handTension[side].offset=p.thumbOffsets[side];}for(const [id,b] of Object.entries(p.legBounds))byId[id].limits=[...b];tieSeed=p.memory.seed;Object.assign(facing,p.memory.facing);orderState=clone(p.memory.order);footState=clone(p.memory.foot);neckState=clone(p.memory.neck);for(const k of Object.keys(directionalStates))delete directionalStates[k];Object.assign(directionalStates,clone(p.memory.direction));verticalTrue=p.memory.verticalTrue;lastFaceSide=p.memory.lastFaceSide;updateFacing();previousFaceAngle=faceAngle();previousFaceFront=facing.front;balanceReading=feature('balance')?Math.sin(turnPhase()*D):0;balanceSupport=pinId==='pelvis'?'pelvis':pinId.slice(-1);balanceOff=balanceSupport==='pelvis'?'none':balanceSupport==='R'?'L':'R';sync();}
+const finite=x=>typeof x==='number'&&Number.isFinite(x), object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+function exactKeys(o,keys){return object(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));}
+function validateProfile(p){if(!exactKeys(p,['version','global','chains','joints','channels','features'])||p.version!==1)return false;const scope=o=>object(o)&&Object.entries(o).every(([k,v])=>k==='edit'||k==='mirror'?typeof v==='boolean':k==='limit'&&['native','hard','soft','off'].includes(v));return scope(p.global)&&object(p.chains)&&Object.entries(p.chains).every(([k,v])=>Object.hasOwn(chains,k)&&scope(v))&&object(p.joints)&&Object.entries(p.joints).every(([k,v])=>Object.hasOwn(rigSpec,k)&&scope(v))&&object(p.channels)&&Object.entries(p.channels).every(([k,v])=>Object.hasOwn(rigSpec,k)&&object(v)&&Object.entries(v).every(([c,w])=>['rotation','bodyRotation','pin'].includes(c)&&scope(w)))&&object(p.features)&&Object.entries(p.features).every(([k,v])=>Object.hasOwn(FEATURE_DEFAULTS,k)&&typeof v==='boolean');}
+function validateSnapshot(s){if(!object(s)||s.version!==1||s.rig!=='Bytruvyus-FK-41'||!validateProfile(s.profile))return 'Invalid version, rig or control profile';const p=s.pose;if(!object(p)||!exactKeys(p.angles,authored.map(j=>j.id))||!Object.values(p.angles).every(x=>finite(x)&&Math.abs(x)<=180)||!finite(p.bodyAngle)||Math.abs(p.bodyAngle)>180)return 'Invalid angle';if(!object(p.pin)||!['pelvis','footR','footL','toeR','toeL'].includes(p.pin.id)||!object(p.pin.target)||![p.pin.target.x,p.pin.target.y].every(x=>finite(x)&&Math.abs(x)<1e6))return 'Invalid pin';if(!exactKeys(p.elbows,['R','L'])||!Object.values(p.elbows).every(x=>typeof x==='boolean')||!exactKeys(p.thumbOffsets,['R','L'])||!Object.values(p.thumbOffsets).every(x=>finite(x)&&Math.abs(x)<=THUMB_TENSION+1e-8))return 'Invalid hinge memory';if(!exactKeys(p.legBounds,['femurR','shinR','femurL','shinL'])||!Object.values(p.legBounds).every(b=>Array.isArray(b)&&b.length===2&&b.every(x=>finite(x)&&Math.abs(x)<=180)&&b[0]<=b[1]))return 'Invalid leg bounds';for(const side of ['R','L']){const f=p.angles['finger'+side],t=p.angles['thumb'+side],brace=p.angles['brace'+side];if(Math.abs(f-t)>112.500001||Math.abs(f+t)>170.000001||Math.abs(f)>130||Math.abs(t)>130)return 'Digit invariant';const bounds=rigSpec['brace'+side].limits;if(brace<bounds[0]-1e-7||brace>bounds[1]+1e-7)return 'Collar invariant';const h=rigSpec['hip'+side].limits;if(Math.abs(p.angles['hip'+side])>180)return 'Hip invariant';}if(Math.abs(p.angles.lip)>2*FACE_FOLLOW_MAX+1e-8)return 'Face invariant';const m=p.memory, latch=o=>object(o)&&typeof o.value==='boolean'&&typeof o.marginal==='boolean';if(!object(m)||!Number.isInteger(m.seed)||m.seed<1||m.seed>4294967295||!object(m.facing)||!['front','favorsLeft','marginal'].every(k=>typeof m.facing[k]==='boolean')||!exactKeys(m.order,['shoulder','hip'])||!Object.values(m.order).every(latch)||!exactKeys(m.foot,['R','L'])||!Object.values(m.foot).every(latch)||!latch(m.neck)||!object(m.direction)||Object.entries(m.direction).some(([k,v])=>!(/^[a-zA-Z][a-zA-Z0-9]*$/.test(k))||!latch(v))||typeof m.verticalTrue!=='boolean'||![-1,1].includes(m.lastFaceSide))return 'Invalid Boolean latch memory';return null;}
+const undoStack=[],redoStack=[];let gestureStart=null,gestureChanged=false,lastTrace={status:'ready'};
+function announce(t){lastTrace=t;document.querySelector('#trace').textContent=JSON.stringify(t,null,2);document.querySelector('#status').textContent=t.status==='denied'?`Denied: ${t.reason}`:t.status==='error'?t.reason:t.operation??'Ready';}
+function refreshHistory(){document.querySelector('#undo').disabled=!undoStack.length||!!drag;document.querySelector('#redo').disabled=!redoStack.length||!!drag;}
+function pushHistory(before,after){if(same(before,after))return;undoStack.push(before);if(undoStack.length>100)undoStack.shift();redoStack.length=0;refreshHistory();}
+function changedChannels(a,b){const out=[];for(const j of authored){if(a.angles[j.id]!==b.angles[j.id])out.push([j.id,'rotation']);}for(const s of ['R','L']){if(a.elbows[s]!==b.elbows[s]&&!out.some(([id])=>id==='forearm'+s))out.push(['forearm'+s,'rotation']);}if(a.bodyAngle!==b.bodyAngle)out.push(['pelvis','bodyRotation']);if(JSON.stringify(a.pin)!==JSON.stringify(b.pin))out.push([b.pin.id,'pin']);return out;}
+function gateFor(id,ch,key='edit'){const ids=[id];if(/^brace[RL]$/.test(id))ids.push('swivel'+id.slice(-1));if(/^swivel[RL]$/.test(id))ids.push('brace'+id.slice(-1));return ids.flatMap(i=>resolveCapability(i,ch,key).denied);}
+function checkProposal(before,after,primary=null){const changed=changedChannels(before.pose,after.pose);const queries=primary?[primary,...changed]:changed;for(const [id,ch] of queries){const denied=gateFor(id,ch);if(denied.length)return {changed,reason:`${id}.${ch}: ${denied.join(', ')}`};}return {changed};}
+function rigidSegmentsValid(){return J.every(j=>{if(!j.parent||/^(clavOuter|swivelTip|acromion)[RL]$/.test(j.id))return true;const p=byId[j.parent];return Math.abs(Math.hypot(j.wx-p.wx,j.wy-p.wy)-Math.hypot(j.x-p.x,j.y-p.y))<1e-5;});}
+function collarValid(side){const g=collarGeometry(side,byId['brace'+side].angle),e=byId['clavOuter'+side],a=byId['acromion'+side];return Math.abs(Math.hypot(g.E.x-g.A.x,g.E.y-g.A.y)-innerLen)<1e-5&&Math.abs(Math.hypot(g.S.x-g.E.x,g.S.y-g.E.y)-outerLen)<1e-5&&Math.hypot(e.wx-g.E.x,e.wy-g.E.y)<1e-5&&Math.hypot(a.wx-g.S.x,a.wy-g.S.y)<1e-5;}
+function validRuntime(){return rigidSegmentsValid()&&J.every(j=>[j.angle,j.wx,j.wy,j.world].every(finite))&&['R','L'].every(s=>{const a=byId['acromion'+s],t=byId['swivelTip'+s];return Math.hypot(a.wx-t.wx,a.wy-t.wy)<1e-6&&collarValid(s)&&digitSpan(s)<=112.500001;})&&Math.hypot(byId[pinId].wx-pinTarget.x,byId[pinId].wy-pinTarget.y)<1e-6;}
+function primaryFor(kind,e){if(kind==='angle')return [selected,'rotation'];if(kind==='pin')return [pinSelect.value,'pin'];if(kind==='keyboard'){if(!['w','d','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||drag||e.target.closest('input,select,textarea,[contenteditable=true]'))return null;return ['lip','rotation'];}if(kind==='begin'){const t=e.target.closest('[data-joint]');if(!t||e.button!==0)return null;const face=(t.dataset.joint==='lip'||(!facing.front&&t.dataset.joint==='head'))&&e.shiftKey&&!e.metaKey&&!e.ctrlKey&&!e.altKey;const anchor=face?null:modifierAnchor(e);return anchor?['pelvis','bodyRotation']:[face?'lip':t.dataset.joint,'rotation'];}if(kind==='move'&&drag)return drag.whole?['pelvis','bodyRotation']:[drag.j.id,'rotation'];return null;}
+function bindEdit(target,type,kind,handler){target.addEventListener(type,e=>{if((kind==='move'||kind==='end')&&(!drag||e.pointerId!==drag.id))return;if(kind==='keyboard'&&!primaryFor(kind,e))return;const primary=primaryFor(kind,e),before=snapshot(),inputBefore=drag?clone({...drag,j:drag.j.id}):null,selectionBefore=selected;const rollback=()=>{drag=inputBefore?{...inputBefore,j:byId[inputBefore.j]}:null;selected=selectionBefore;restore(before);
+ if(kind==='end'){drag=null;if(gestureStart&&gestureChanged)pushHistory(gestureStart,snapshot());gestureStart=null;gestureChanged=false;}
+ stage.classList.toggle('dragging',!!drag);
+ };if(primary){const denied=gateFor(...primary);if(denied.length){e.preventDefault();if(kind==='pin'||kind==='angle')sync();announce({status:'denied',operation:kind,reason:`${primary.join('.')}: ${denied.join(', ')}`});return;}}if(kind==='begin'&&primary){gestureStart=before;gestureChanged=false;}try{handler(e);const after=snapshot();const proposal=kind==='reset'?{changed:changedChannels(before.pose,after.pose)}:checkProposal(before,after,primary);if(proposal.reason||validateSnapshot(after)||!validRuntime()){rollback();announce({status:'denied',operation:kind,reason:proposal.reason??'Geometry or numerical invariant',changed:proposal.changed});if(kind==='begin'){drag=null;stage.classList.remove('dragging');gestureStart=null;}return;}if(kind==='begin'||kind==='move'){if(!same(before,after))gestureChanged=true;}else if(kind==='end'){if(gestureStart&&gestureChanged)pushHistory(gestureStart,after);gestureStart=null;gestureChanged=false;}else pushHistory(before,after);if(!same(before,after)||kind==='end')announce({status:'accepted',operation:kind,primary,changed:proposal.changed.map(([id,channel])=>({id,channel,previous:channel==='rotation'?before.pose.angles[id]:channel==='bodyRotation'?before.pose.bodyAngle:before.pose.pin,resolved:channel==='rotation'?after.pose.angles[id]:channel==='bodyRotation'?after.pose.bodyAngle:after.pose.pin,policy:resolvePolicy(id,channel).value})),waist:{profile:Number(waistNode.dataset.profile),hipSpread:Number(waistNode.dataset.hipSpread),rearOffset:Number(waistNode.dataset.rearOffset)}});}catch(err){rollback();announce({status:'error',reason:String(err)});}finally{refreshHistory();}});}
+function commandAngle(id,value){if(!finite(value)||!byId[id]||byId[id].locked)return {ok:false,reason:'Invalid angle or channel'};const before=snapshot(),direct=gateFor(id,'rotation');if(direct.length)return {ok:false,reason:direct.join(', ')};const j=byId[id],s=/^(swivel|brace)[RL]$/.test(id)?beginArmSwing(id.slice(-1)):null;setAngle(j,value);if(s)applyArmSwing(s);settleElbow(j);sync();const after=snapshot(),q=checkProposal(before,after,[id,'rotation']);if(q.reason||validateSnapshot(after)||!validRuntime()){restore(before);return {ok:false,reason:q.reason??'Invariant'};}pushHistory(before,after);announce({status:'accepted',operation:'angle',changed:q.changed});return {ok:true};}
+function mirrorPose(p){const q=clone(p);for(const j of authored){const partner=rigSpec[j.id].mirror;q.angles[j.id]=-p.angles[partner];}q.bodyAngle=-p.bodyAngle;q.pin={id:rigSpec[p.pin.id].mirror,target:{x:1648-p.pin.target.x,y:p.pin.target.y}};for(const s of ['R','L']){const other=s==='R'?'L':'R';q.elbows[s]=p.elbows[other];q.thumbOffsets[s]=-p.thumbOffsets[other];for(const k of ['femur','shin']){const b=p.legBounds[k+other];q.legBounds[k+s]=[-b[1],-b[0]];}}q.memory.facing.favorsLeft=!p.memory.facing.favorsLeft;q.memory.lastFaceSide=-p.memory.lastFaceSide;q.memory.direction={};for(const [id,v] of Object.entries(p.memory.direction)){const other=id==='loin0'?'loin1':id==='loin1'?'loin0':rigSpec[id]?.mirror??id;q.memory.direction[other]={...v,value:(id==='shoulder'||id==='hip')?v.value:!v.value};}for(const s of ['R','L'])q.memory.foot[s]=clone(p.memory.foot[s==='R'?'L':'R']);return q;}
+function mirrorCurrent(){const before=snapshot(),after=clone(before);after.pose=mirrorPose(before.pose);const q=checkProposal(before,after);const denied=changedChannels(before.pose,after.pose).flatMap(([id,ch])=>gateFor(id,ch,'mirror'));if(q.reason||denied.length){announce({status:'denied',reason:q.reason??denied.join(', ')});return;}const invalid=validateSnapshot(after);if(invalid){announce({status:'error',reason:invalid});return;}restore(after);if(!validRuntime()){restore(before);announce({status:'error',reason:'Mirror invariant'});return;}pushHistory(before,snapshot());announce({status:'accepted',operation:'Mirror pose'});refreshControls();}
+function travelHistory(source,dest,op){if(drag||!source.length)return;const next=source.pop();dest.push(snapshot());restore(next);announce({status:'accepted',operation:op});refreshControls();}
+const $=id=>document.getElementById(id);
+$('undo').onclick=()=>travelHistory(undoStack,redoStack,'Undo');$('redo').onclick=()=>travelHistory(redoStack,undoStack,'Redo');$('mirror').onclick=mirrorCurrent;
+$('controls').onclick=()=>{$('control-panel').hidden=!$('control-panel').hidden;$('controls').setAttribute('aria-expanded',String(!$('control-panel').hidden));refreshControls();};$('close-controls').onclick=()=>{$('control-panel').hidden=true;$('controls').setAttribute('aria-expanded','false');};
+function scopeObject(create=false){const scope=$('scope').value,key=$('scope-target').value,ch=$('scope-channel').value;if(scope==='global')return controlProfile.global;if(scope==='chain')return create?(controlProfile.chains[key]??={}):controlProfile.chains[key]??{};if(scope==='joint')return create?(controlProfile.joints[key]??={}):controlProfile.joints[key]??{};return create?((controlProfile.channels[key]??={})[ch]??={}):controlProfile.channels[key]?.[ch]??{};}
+function populateScope(){const scope=$('scope').value,target=$('scope-target'),old=target.value;target.replaceChildren();const keys=scope==='chain'?Object.keys(chains):scope==='global'?[]:J.filter(j=>!j.locked).map(j=>j.id);for(const k of keys){const o=document.createElement('option');o.value=k;o.textContent=scope==='chain'?k:byId[k].label;target.append(o);}if(keys.includes(old))target.value=old;else if(keys.includes(selected))target.value=selected;target.hidden=scope==='global';$('scope-channel').hidden=scope!=='channel';refreshControls();}
+function refreshControls(){const o=scopeObject();for(const key of ['edit','mirror'])$('gate-'+key).value=o[key]===undefined?'inherit':String(o[key]);$('policy-limit').value=o.limit??'inherit';const scope=$('scope').value,id=scope==='joint'||scope==='channel'?$('scope-target').value: selected,ch=scope==='channel'?$('scope-channel').value:'rotation';if(id){const r=resolveCapability(id,ch),p=resolvePolicy(id,ch);$('effective').textContent=`${id}.${ch}: ${r.allowed?'allowed':'denied by '+r.denied.join(', ')} · limit ${p.value} (${p.source})`;}for(const input of $('features').querySelectorAll('input'))input.checked=feature(input.dataset.feature);refreshHistory();}
+$('scope').onchange=populateScope;$('scope-target').onchange=refreshControls;$('scope-channel').onchange=refreshControls;
+function editProfile(fn,operation){if(drag)return;const before=snapshot();fn();sync();pushHistory(before,snapshot());announce({status:'accepted',operation});refreshControls();}
+for(const key of ['edit','mirror','limit']){const input=$(key==='limit'?'policy-limit':'gate-'+key);input.onchange=()=>editProfile(()=>{const o=scopeObject(true);if(input.value==='inherit')delete o[key];else o[key]=key==='limit'?input.value:input.value==='true';},'Policy: '+key);}
+const featureLabels={waistProfile:'Rigid waist swivel silhouette',crossLink:'Contralateral shoulder–hip linkage',balance:'Boolean Balance / off-leg reflection',armSwing:'Arm Balance / rigid pose through turn',matchLegs:'Neutral-start matched legs',posture:'Shoulder-driven torso slouch',faceFollow:'Shoulder-led faceplate',groundSensors:'Ground contact sensors',legPerspective:'360° lower-body perspective',legTension:'Lower-body tension detector'};
+const featureDescriptions={"waistProfile": "Rotates the original waist silhouette in response to hip swivel direction, without reshaping it. This is a visual compensation around the navel and does not move hip sockets or change waist limits.", "crossLink": "Couples each shoulder swivel to the opposite hip to coordinate apparent body turns. The mechanical relationship is independent of the directional color detectors.", "balance": "Reflects the off-leg configuration during a turn using its captured starting pose. The selected support anchor remains fixed and the limb can be edited independently afterward.", "armSwing": "Compensates upper-arm rotation as the shoulders swivel while retaining the starting elbow, wrist and digit configuration. The response is periodic and does not introduce inverse kinematics.", "matchLegs": "Aligns both legs into matching profile configurations when a swivel begins from the neutral stance. Existing deliberately posed legs are not subject to the neutral-start rule.", "posture": "Adds shoulder-driven inclination to the torso and associated neck and head compensation. Manual torso rotation remains available within the existing mechanical bounds.", "faceFollow": "Adds a shoulder-driven bias to the faceplate direction. The facebone remains a rigid chin-to-faceplate link with its own bounded rotation.", "groundSensors": "Displays geometric ankle and toe contact relative to the fixed ground plane. Contact is a derived reading, not gravity, adhesion or an automatic pin transfer.", "legPerspective": "Coordinates knee flexion, foot facing and ankle compensation across the apparent 360-degree turn. It preserves rigid segment geometry and uses bounded resistance rather than a physical solver.", "legTension": "Derives lower-body tension readings from the current joint geometry and contact relationships. These readings alter visual luminosity rather than applying physical forces."};
+for(const [key,label] of Object.entries(featureLabels)){const row=document.createElement('div'),l=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.dataset.feature=key;l.append(input,document.createTextNode(label));row.append(l);const help=document.createElement('p');help.className='mechanical-description';help.textContent=featureDescriptions[key];row.append(help);$('features').append(row);input.onchange=()=>editProfile(()=>{controlProfile.features[key]=input.checked;},'Feature: '+key);}
+$('reset-profile').onclick=()=>editProfile(()=>{controlProfile=freshProfile();},'Reset control profile');
+$('export-pose').onclick=()=>{const blob=new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Bytruvyus-pose.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};$('import-pose').onclick=()=>$('pose-file').click();$('pose-file').onchange=async()=>{const f=$('pose-file').files[0];if(!f||drag)return;const original=snapshot();try{const s=JSON.parse(await f.text()),bad=validateSnapshot(s);if(bad)throw Error(bad);const before=snapshot();restore(s);if(!validRuntime()){restore(before);throw Error('Geometry invariant');}pushHistory(before,snapshot());announce({status:'accepted',operation:'Import pose'});refreshControls();}catch(e){restore(original);announce({status:'error',reason:String(e)});}finally{$('pose-file').value='';}};
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select,[contenteditable=true]'))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)$('redo').click();else $('undo').click();}});
+function coreChecks(){const before=snapshot(),tests=[];const test=(label,pass)=>tests.push({label,pass:!!pass});try{test('Rig topology: 41 joints, one root, parents preceding children',J.length===41&&J.filter(j=>!j.parent).length===1&&J.every((j,i)=>!j.parent||J.findIndex(p=>p.id===j.parent)<i));test('Canonical rig frozen',Object.isFrozen(rigSpec)&&Object.isFrozen(rigSpec.pelvis.rest));test('Pose JSON round-trip validates',!validateSnapshot(JSON.parse(JSON.stringify(before))));const mm=mirrorPose(mirrorPose(before.pose));test('Mirror twice restores authored transforms',core(mm)===core(before.pose));controlProfile=freshProfile();controlProfile.global.edit=false;controlProfile.joints.forearmR={edit:true};test('Global hard denial wins',!resolveCapability('forearmR').allowed);controlProfile=freshProfile();controlProfile.chains.rightArm={edit:false,limit:'soft'};controlProfile.joints.forearmR={edit:true};test('Chain hard denial wins',!resolveCapability('forearmR').allowed);test('Sparse limit inheritance',resolvePolicy('forearmR').value==='soft');controlProfile.joints.forearmR.limit='native';test('Explicit policy overrides chain',resolvePolicy('forearmR').value==='native');test('NaN denied',!commandAngle('neck',NaN).ok);restore(before);const a=J.map(j=>[j.wx,j.wy,j.world]),state=core(poseSnapshot());sync();test('Repeated evaluation stable',JSON.stringify(a)===JSON.stringify(J.map(j=>[j.wx,j.wy,j.world]))&&state===core(poseSnapshot()));test('Pin / collar / digit invariants',validRuntime());controlProfile.features.armSwing=true;const arms=captureArmBalance(),desc=()=>J.filter(j=>/^(forearm|finger|thumb|hand)[RL]$/.test(j.id)).map(j=>j.angle),start=desc();applyArmBalance(arms,arms.phase+180);test('Arm Balance retains articulated local pose',JSON.stringify(desc())===JSON.stringify(start));applyArmBalance(arms,arms.phase+360);test('Arm Balance full-turn closure', ['R','L'].every(k=>Math.abs(wrap(byId['humerus'+k].angle-arms.arms[k].angle))<1e-8));const pure=JSON.stringify(poseSnapshot());render();render();test('Rendering is read-only for pose and Boolean memory',pure===JSON.stringify(poseSnapshot()));test('Rigid segments and closed collar lengths',rigidSegmentsValid()&&['R','L'].every(collarValid));restore(before);setFinger('R',-360);sync();test('Digit boundary exports as valid version-1 JSON',!validateSnapshot(snapshot()));}catch(e){test(String(e),false);}finally{restore(before);refreshControls();}return tests;}
+$('self-test').onclick=()=>{const t=coreChecks();$('test-results').hidden=false;$('test-results').textContent=t.map(x=>(x.pass?'PASS ':'FAIL ')+x.label).join('\n');};
+// Small auditable API for local tooling; all public commands go through the same gates.
+window.Bytruvyus=Object.freeze({rigSpec,chains,snapshot:()=>clone(snapshot()),inspect:(id,ch='rotation')=>({capability:resolveCapability(id,ch),policy:resolvePolicy(id,ch)}),rotate:commandAngle,checks:coreChecks,lowerBody:()=>({phase:turnPhase(),support:pinId,legs:Object.fromEntries(['R','L'].map(side=>[side,{contact:groundContact(side),tension:lowerTension(side)}]))}),mirror:mirrorCurrent});
+populateScope();
+const passiveHelp=document.createElement('p');passiveHelp.className='mechanical-description';passiveHelp.textContent='Loinclamps: Two passive Boolean links connect the hip sockets through an inactive central hinge. Their geometry follows the hips without writing pose angles or changing waist limits.';$('features').append(passiveHelp);
+
+sync();
+refreshControls();
+// Bitruvyja — independent intro state, no additional authored pose channels.
+// Name optimizer adapted from cafeetc/Bytruvyan-Posyng-Puppyt src/utils/introFraming.ts.
+const SIM_NEIGHBORS={a:'eouqs',b:'pvhdn',c:'sktx',d:'tbfr',e:'iyuoa',f:'vtg',g:'jybh',h:'nbj',i:'ylue',j:'iygh',k:'ctil',l:'itj',m:'nuvw',n:'muhb',o:'uiqa',p:'brlo',q:'oau',r:'tvny',s:'zcxa',t:'dryf',u:'vyio',v:'ubwf',w:'vuy',x:'szc',y:'iuvt',z:'sx'};
+function nextSimilarChar(from,to){const a=from.toLowerCase(),b=to.toLowerCase();if(a===b||!SIM_NEIGHBORS[a]||!SIM_NEIGHBORS[b]||SIM_NEIGHBORS[a].includes(b))return to;const q=[[a,null]],seen=new Set([a]);while(q.length){const [c,first]=q.shift();for(const n of SIM_NEIGHBORS[c]||''){const hop=first??n;if(n===b)return hop;if(!seen.has(n)){seen.add(n);q.push([n,hop]);}}}return to;}
+function buildNameOptimizationSteps(raw,targetName='Bytruvyus'){const source=raw.trim().replace(/\s+/g,' '),target=Array.from(targetName),chars=Array.from(source),steps=[{text:source,activeIndex:0,action:'init',dwellMs:420}];const emit=(action,activeIndex,keyLabel,dwellMs)=>steps.push({text:chars.join(''),action,activeIndex,keyLabel,dwellMs});let twists=0;for(let i=0;i<target.length&&twists<6;i++){if(chars[i]?.toLowerCase()===target[i].toLowerCase())continue;const m=chars.findIndex((c,k)=>k!==i&&Math.abs(k-i)<=4&&!(k<target.length&&c.toLowerCase()===target[k].toLowerCase())&&c.toLowerCase()===target[i].toLowerCase());if(m<0)continue;const dest=Math.min(i,chars.length-1),dir=Math.sign(dest-m);for(let k=m;k!==dest&&twists<6;k+=dir){[chars[k],chars[k+dir]]=[chars[k+dir],chars[k]];twists++;emit('twist',k+dir,'⇄',320);}}let feints=0;for(let i=0;i<target.length;i++){const goal=target[i],decoy=SIM_NEIGHBORS[goal.toLowerCase()]?.[0];if(i>=chars.length){if(feints<2&&decoy){feints++;chars.push(decoy);emit('type',i,decoy,340);chars.pop();emit('backspace',i,'⌫',260);}chars.push(goal);emit('type',i,goal,350);continue;}if(chars[i]===goal)continue;const hop=nextSimilarChar(chars[i],goal);if(hop!==goal&&hop!==chars[i]){chars[i]=hop;emit('morph',i,hop,330);}if(feints<2&&chars[i].toLowerCase()!==goal.toLowerCase()&&decoy&&decoy!==chars[i].toLowerCase()){feints++;chars.splice(i,1);emit('backspace',i,'⌫',250);chars.splice(i,0,decoy);emit('type',i,decoy,360);chars.splice(i,1);emit('backspace',i,'⌫',260);chars.splice(i,0,goal);emit('type',i,goal,360);continue;}if(chars[i]!==goal){chars[i]=goal;emit('type',i,goal,330);}}while(chars.length>target.length){chars.pop();emit('backspace',chars.length,'⌫',240);}steps.push({text:targetName,activeIndex:targetName.length,action:'done',keyLabel:'⏎',dwellMs:950});return steps;}
+const board=el('g',{id:'bitruvyja','pointer-events':'none',display:'none'},stage), radius=Math.hypot(byId.fingerTipL.x-byId.humerusL.x,byId.fingerTipL.y-byId.humerusL.y), arcCenter={x:(byId.humerusL.x+byId.humerusR.x)/2,y:(byId.humerusL.y+byId.humerusR.y)/2};
+const letters=Array.from(' ABCDEFGHIJKLMNOPQRSTUVWXYZ ').map((char,i)=>{const angle=-60+120*i/27,a=angle*D,x=arcCenter.x+radius*Math.sin(a),y=arcCenter.y-radius*Math.cos(a);const g=el('g',{transform:`translate(${x} ${y}) rotate(${angle})`},board);const ring=el('circle',{r:20,fill:'none',stroke:'#80519a','stroke-width':2,visibility:'hidden'},g);const t=el('text',{'text-anchor':'middle',y:10,'font-size':36,fill:'#16001e'},g);t.textContent=char===' '?'·':char;return {char,x,y,ring,t};});
+const nameReadout=el('text',{x:824,y:385,'text-anchor':'middle','font-size':42,fill:'#16001e'},board);const hint=el('text',{x:824,y:420,'text-anchor':'middle','font-size':18,fill:'#80519a'},board);
+// Accessible confirmation target, shared by pointer, keyboard and fingertip dwell.
+const confirmName=el('g',{id:'name-confirm',role:'button','aria-label':'Confirm name',tabindex:'0','pointer-events':'all',transform:'translate(1004 370)',cursor:'pointer'},board);
+const confirmHalo=el('circle',{r:30,fill:'none',stroke:'#3ca360','stroke-width':3,visibility:'hidden'},confirmName);
+el('circle',{r:23,fill:'#e6f1e7',stroke:'#3ca360','stroke-width':2},confirmName);
+el('path',{d:'M-10 0 L-3 8 L12 -10',fill:'none',stroke:'#258243','stroke-width':5,'stroke-linecap':'round','stroke-linejoin':'round'},confirmName);
+const confirmTarget={x:1004,y:370};
+function updateConfirm(){const enabled=intro.phase==='board'&&!!intro.raw.trim();confirmName.setAttribute('aria-disabled',String(!enabled));confirmName.setAttribute('opacity',enabled?'1':'.4');confirmName.setAttribute('tabindex',enabled?'0':'-1');confirmName.setAttribute('display',intro.phase==='optimizing'?'none':'inline');if(!enabled)confirmHalo.setAttribute('visibility','hidden');}
+confirmName.addEventListener('pointerdown',e=>e.stopPropagation());
+confirmName.addEventListener('click',e=>{e.stopPropagation();optimizeName();});
+confirmName.addEventListener('keydown',e=>{if(e.key==='Enter'||e.code==='Space'){e.preventDefault();e.stopPropagation();optimizeName();}});
+// Decorative shoulder guides. They never write pose, detector, contact or dwell state.
+const ghostLayer=el('g',{id:'ghost-arms','pointer-events':'none','aria-hidden':'true',opacity:'.27'},stage);
+stage.insertBefore(ghostLayer,handles);
+const ghostArms=['L','R'].map(side=>{
+ const group=el('g',{'data-ghost-arm':side,fill:'none',stroke:side==='L'?TRUE_COLOR:FALSE_COLOR,'stroke-linecap':'round','stroke-linejoin':'round'},ghostLayer);
+ const silhouette=el('path',{'stroke-width':23},group);
+ const bone=el('path',{'stroke-width':4,stroke:'#ffffff','stroke-opacity':'.85'},group);
+ const shoulder=el('circle',{r:15,'stroke-width':3},group);
+ const elbow=el('circle',{r:12,'stroke-width':3},group);
+ const wrist=el('circle',{r:8,'stroke-width':3},group);
+ const thumb=el('path',{'stroke-width':10},group);
+ const tip=el('circle',{r:8,'stroke-width':3},group);
+ return {side,group,silhouette,bone,shoulder,elbow,wrist,thumb,tip};
+});
+let ghostDismissed=true,ghostStarted=0,faceDemoActive=false,faceDemoStart=0;
+ghostLayer.setAttribute('display','none');
+const GHOST_SWEEP_MS=5500;
+function startGhostArms(){faceDemoStart=faceAngle();faceDemoActive=true;ghostDismissed=false;ghostStarted=performance.now();ghostLayer.removeAttribute('display');renderGhostArms(ghostStarted);}
+function dismissGhostArms(){faceDemoActive=false;ghostDismissed=true;ghostLayer.setAttribute('display','none');}
+function animateIntroFace(now){
+ if(!faceDemoActive||ghostDismissed||drag)return;
+ if(!resolveCapability('lip','rotation').allowed){faceDemoActive=false;return;}
+ const elapsed=Math.max(0,now-ghostStarted),phase=elapsed/GHOST_SWEEP_MS;
+ const desired=(Math.sign(faceDemoStart)||-1)*FACE_FOLLOW_MAX*Math.cos(Math.PI*phase);
+ const blend=smooth01(elapsed/350);
+ byId.lip.angle=clamp(faceDemoStart+(desired-faceDemoStart)*blend-facing.bias,-2*FACE_FOLLOW_MAX,2*FACE_FOLLOW_MAX);
+ sync();
+}
+function ghostTarget(side,progress){
+ const u=side==='L'?progress:1-progress,index=1+25*u,i=Math.min(25,Math.floor(index)),t=index-i;
+ return {x:letters[i].x+(letters[i+1].x-letters[i].x)*t,y:letters[i].y+(letters[i+1].y-letters[i].y)*t};
+}
+function renderGhostArms(now){
+ if(ghostDismissed)return;
+ // A continuous out-and-back sweep avoids teleporting from one alphabet end to the other.
+ const phase=((now-ghostStarted)/GHOST_SWEEP_MS)%2,progress=smooth01(phase<=1?phase:2-phase);
+ for(const arm of ghostArms){
+  const root=byId['humerus'+arm.side],target=ghostTarget(arm.side,progress);
+  const dx=target.x-root.wx,dy=target.y-root.wy,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
+  // Smooth servo-like articulation: broad elbow flex plus smaller, delayed wrist/finger cycles.
+  const sign=arm.side==='L'?1:-1,beat=phase*Math.PI,offset=arm.side==='L'?0:.7;
+  const flex=.5+.5*Math.sin(2*beat+offset);
+  const bend=sign*Math.min(130,len*(.13+.14*flex));
+  const elbowSlide=.43+.045*Math.sin(2*beat+offset-.5);
+  const ex=root.wx+dx*elbowSlide-uy*bend,ey=root.wy+dy*elbowSlide+ux*bend;
+  const handAngle=Math.atan2(dy,dx)+sign*(.3*Math.sin(2*beat+offset-.8)+.09*Math.sin(4*beat+offset));
+  const hx=Math.cos(handAngle),hy=Math.sin(handAngle);
+  const fingerAngle=handAngle+sign*.22*Math.sin(4*beat+offset-.4);
+  const kx=target.x-28*Math.cos(fingerAngle),ky=target.y-28*Math.sin(fingerAngle);
+  const wx=kx-hx*58,wy=ky-hy*58;
+  const thumbAngle=handAngle+sign*(.55+.2*Math.sin(2*beat+offset-1.1));
+  const tx=wx+28*hx+38*Math.cos(thumbAngle),ty=wy+28*hy+38*Math.sin(thumbAngle);
+  arm.thumb.setAttribute('d',`M${wx+18*hx} ${wy+18*hy} L${tx} ${ty}`);
+  arm.elbow.setAttribute('cx',ex);arm.elbow.setAttribute('cy',ey);
+  arm.wrist.setAttribute('cx',wx);arm.wrist.setAttribute('cy',wy);
+  const path=`M${root.wx} ${root.wy} L${ex} ${ey} L${wx} ${wy} L${kx} ${ky} L${target.x} ${target.y}`;
+  arm.silhouette.setAttribute('d',path);arm.bone.setAttribute('d',path);
+  arm.shoulder.setAttribute('cx',root.wx);arm.shoulder.setAttribute('cy',root.wy);
+  arm.tip.setAttribute('cx',target.x);arm.tip.setAttribute('cy',target.y);
+  arm.group.dataset.progress=String(arm.side==='L'?progress:1-progress);
+ }
+}
+// Capture phase makes dismissal immediate even before posing handles process the drag.
+stage.addEventListener('pointerdown',e=>{
+ if(e.button!==0)return;
+ const id=e.target.closest('[data-joint]')?.dataset.joint;
+ if(id)faceDemoActive=false;
+ if(id&&/^(swivel|brace|clavOuter|acromion|humerus|forearm|hand|finger|fingerTip|thumb|thumbTip)[RL]$/.test(id))dismissGhostArms();
+},true);
+document.addEventListener('keydown',e=>{if(primaryFor('keyboard',e))faceDemoActive=false;},true);
+angle.addEventListener('input',()=>{faceDemoActive=false;});
+let intro={phase:'off',choice:null,raw:'',epoch:0,lastMotion:0,tipPositions:null,hover:[null,null],since:[0,0],latched:[false,false]};
+function clearIntro(phase='off'){dismissGhostArms();intro={phase,choice:null,raw:'',epoch:intro.epoch+1,lastMotion:performance.now(),tipPositions:null,hover:[null,null],since:[0,0],latched:[false,false]};board.setAttribute('display','none');for(const l of letters)l.ring.setAttribute('visibility','hidden');stage.dataset.intro=phase;}
+function startPortrait(){dismissGhostArms();clearIntro('choice');frameHead(true);resetProjection();}
+function openBoard(choice){clearIntro('board');startGhostArms();intro.choice=choice;stage.dataset.introChoice=String(choice);frameHead(false);stage.setAttribute('viewBox','100 150 1448 1600');board.removeAttribute('display');nameReadout.textContent='';nameReadout.removeAttribute('textLength');hint.textContent='Hold a fingertip over a letter.';updateConfirm();}
+function checkChoice(){if(intro.phase==='choice'&&Math.abs(faceAngle())>=FACE_FOLLOW_MAX*.75)openBoard(faceBonePalette().reading>0);}
+function optimizeName(){if(intro.phase!=='board'||!intro.raw.trim())return;intro.phase='optimizing';updateConfirm();stage.dataset.intro='optimizing';const epoch=intro.epoch,steps=buildNameOptimizationSteps(intro.raw);for(const l of letters)l.ring.setAttribute('visibility','hidden');let i=0;function advance(){if(intro.epoch!==epoch)return;const step=steps[i++];if(!step){intro.phase='done';dismissGhostArms();stage.dataset.intro='done';board.setAttribute('display','none');frameHead(false);$('status').textContent='Bytruvyus';return;}nameReadout.textContent=step.text;nameReadout.removeAttribute('textLength');if(nameReadout.getComputedTextLength()>280)nameReadout.setAttribute('textLength','280');hint.textContent='OPTIMIZING NAME · '+(step.keyLabel||step.action);setTimeout(advance,step.dwellMs);}advance();}
+function introFrame(now){animateIntroFace(now);renderGhostArms(now);if(intro.phase==='board'){const tips=['R','L'].map(side=>({x:byId['fingerTip'+side].wx,y:byId['fingerTip'+side].wy}));if(!intro.tipPositions||tips.some((p,i)=>Math.hypot(p.x-intro.tipPositions[i].x,p.y-intro.tipPositions[i].y)>.5)){intro.lastMotion=now;intro.tipPositions=tips;}const active=new Set();tips.forEach((p,i)=>{let best=null,dist=23;letters.forEach((l,k)=>{const d=Math.hypot(p.x-l.x,p.y-l.y);if(d<dist){dist=d;best=k;}});if(intro.raw.trim()&&Math.hypot(p.x-confirmTarget.x,p.y-confirmTarget.y)<28){best=letters.length;}if(best!==intro.hover[i]){intro.hover[i]=best;intro.since[i]=now;intro.latched[i]=false;}if(best!==null){active.add(best);if(intro.phase==='board'&&!intro.latched[i]&&now-intro.since[i]>=250){intro.latched[i]=true;if(best===letters.length){optimizeName();return;}intro.raw+=letters[best].char;nameReadout.textContent=intro.raw.replace(/ /g,'·');nameReadout.removeAttribute('textLength');if(nameReadout.getComputedTextLength()>280){nameReadout.setAttribute('textLength','280');nameReadout.setAttribute('lengthAdjust','spacingAndGlyphs');}intro.lastMotion=now;updateConfirm();}}});confirmHalo.setAttribute('visibility',intro.phase==='board'&&active.has(letters.length)?'visible':'hidden');letters.forEach((l,i)=>l.ring.setAttribute('visibility',active.has(i)?'visible':'hidden'));if(intro.phase==='board'&&intro.raw.trim()){const remain=Math.max(0,3000-(now-intro.lastMotion));hint.textContent=`Name commits in ${(remain/1000).toFixed(1)}s`;if(remain===0)optimizeName();}}requestAnimationFrame(introFrame);}
+// Space submits only during name entry; a short faceplate tap does the same.
+document.addEventListener('keydown',e=>{if(intro.phase==='board'&&e.code==='Space'&&!e.repeat&&!e.target.closest('input,textarea,select,button,[contenteditable=true]')){e.preventDefault();optimizeName();}});
+let faceTap=null;
+stage.addEventListener('pointerdown',e=>{faceTap=intro.phase==='board'&&e.target.closest('[data-joint="lip"]')?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;},true);
+stage.addEventListener('pointermove',e=>{if(faceTap&&Math.hypot(e.clientX-faceTap.x,e.clientY-faceTap.y)>6)faceTap=null;},true);
+stage.addEventListener('pointercancel',()=>{faceTap=null;});
+stage.addEventListener('pointerup',e=>{if(faceTap&&faceTap.id===e.pointerId&&Math.hypot(e.clientX-faceTap.x,e.clientY-faceTap.y)<=6)optimizeName();faceTap=null;});
+stage.addEventListener('pointerup',checkChoice);document.addEventListener('keydown',checkChoice);$('angle').addEventListener('change',checkChoice);$('reset').addEventListener('click',startPortrait);$('fit').addEventListener('click',()=>clearIntro());
+startPortrait();requestAnimationFrame(introFrame);
+
+</script>
+</html>

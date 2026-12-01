@@ -1,0 +1,20 @@
+{
+  "results": [
+    "Default · neckNo flags—36.8°180.00",
+    "Shift · neckNo flags—8.5°160.00",
+    "Default · headFlagged at frame 9—0.0°00.00",
+    "Replay IK_STALL · headFlagged at frame 9—0.0°00.00",
+    "Shift · headNo flags—8.8°120.00",
+    "Default · thoraxFlagged at frame 9—0.0°00.00",
+    "Shift · thoraxNo flags—8.5°110.00",
+    "Replay IK_STALL · thoraxFlagged at frame 9—0.0°00.00",
+    "Default · lumbarNo flags—16.3°190.00",
+    "Shift · lumbarNo flags—2.8°150.00",
+    "Default · swivelRFlagged at frame 17—7.8°110.00",
+    "Replay CONTACT_PRESSURE · swivelRFlagged at frame 17—6.3°120.00",
+    "Shift · swivelRNo flags—1.5°140.00",
+    "Default · swivelLNo flags—7.0°180.00"
+  ],
+  "errors": [],
+  "separations": 0
+}

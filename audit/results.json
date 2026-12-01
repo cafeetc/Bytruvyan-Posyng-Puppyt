@@ -1,0 +1,157 @@
+{
+  "results": [
+    {
+      "label": "Rig topology: 41 joints, one root, parents preceding children",
+      "pass": true
+    },
+    {
+      "label": "Canonical rig frozen",
+      "pass": true
+    },
+    {
+      "label": "Pose JSON round-trip validates",
+      "pass": true
+    },
+    {
+      "label": "Mirror twice restores authored transforms",
+      "pass": true
+    },
+    {
+      "label": "Global hard denial wins",
+      "pass": true
+    },
+    {
+      "label": "Chain hard denial wins",
+      "pass": true
+    },
+    {
+      "label": "Sparse limit inheritance",
+      "pass": true
+    },
+    {
+      "label": "Explicit policy overrides chain",
+      "pass": true
+    },
+    {
+      "label": "NaN denied",
+      "pass": true
+    },
+    {
+      "label": "Repeated evaluation stable",
+      "pass": true
+    },
+    {
+      "label": "Pin / collar / digit invariants",
+      "pass": true
+    },
+    {
+      "label": "Arm Balance retains articulated local pose",
+      "pass": true
+    },
+    {
+      "label": "Arm Balance full-turn closure",
+      "pass": true
+    },
+    {
+      "label": "Rendering is read-only for pose and Boolean memory",
+      "pass": true
+    },
+    {
+      "label": "Rigid segments and closed collar lengths",
+      "pass": true
+    },
+    {
+      "label": "Digit boundary exports as valid version-1 JSON",
+      "pass": true
+    },
+    {
+      "label": "Rendering does not mutate pose or detector memory",
+      "pass": true
+    },
+    {
+      "label": "Dense collar sweep preserves links and attachments",
+      "pass": true
+    },
+    {
+      "label": "Collar sweep has no branch jump",
+      "pass": true,
+      "detail": {
+        "maxStep": 2.74472283490187
+      }
+    },
+    {
+      "label": "Full rotations preserve invariants across pins and poses",
+      "pass": true,
+      "detail": {
+        "samples": 2900
+      }
+    },
+    {
+      "label": "Full rotations close authored angles",
+      "pass": true
+    },
+    {
+      "label": "Rendering remains pure across turn samples",
+      "pass": true
+    },
+    {
+      "label": "Compensation respects explicit hard leg limits",
+      "pass": true
+    },
+    {
+      "label": "Repeated neutral evaluation is deterministic",
+      "pass": true
+    },
+    {
+      "label": "Seeded 1000-command stress and JSON replay",
+      "pass": true
+    },
+    {
+      "label": "Denied coupled edit rolls back pose and memory",
+      "pass": true
+    },
+    {
+      "label": "128 compensation combinations preserve invariants",
+      "pass": true
+    },
+    {
+      "label": "Coarse/fine shoulder gestures agree across combinations",
+      "pass": true
+    },
+    {
+      "label": "Malformed pose rejected",
+      "pass": true
+    },
+    {
+      "label": "Original version-1 schema preserved",
+      "pass": true
+    },
+    {
+      "label": "Undo/redo preserves authored pose",
+      "pass": true
+    },
+    {
+      "label": "Mirror twice preserves posed transforms and geometry",
+      "pass": true
+    },
+    {
+      "label": "Native tilted collar drag, apex overshoot and reversal",
+      "pass": true,
+      "local": true,
+      "handoff": true,
+      "reversed": true
+    },
+    {
+      "label": "Denied native pointer move restores gesture input and recovers",
+      "pass": true,
+      "rollback": true
+    },
+    {
+      "label": "Face modifier switching preserves pose; cancellation releases gesture",
+      "pass": true,
+      "engaged": true,
+      "released": true
+    }
+  ],
+  "pageErrors": []
+}

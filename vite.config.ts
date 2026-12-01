@@ -5,17 +5,25 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {viteSingleFile} from 'vite-plugin-singlefile';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const singleFile = mode === 'singlefile';
+  const textureUrls = Object.fromEntries(['VECTOR_BORDER', 'ANALOG_PAPER', 'PAGE_21_PAPER', 'PAGE_22_COVER'].map(key => {
+    const asset = `assets/textures/${key.toLowerCase().replaceAll('_', '-')}.svg`;
+    return [key, singleFile
+      ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fs.readFileSync(path.join(import.meta.dirname, 'public', asset), 'utf8'))}`
+      : `./${asset}`];
+  }));
   return {
     base: './',
+    define: { __TRACE_TEXTURE_URLS__: JSON.stringify(textureUrls) },
     build: {
-      assetsInlineLimit: 100000000,
-      cssCodeSplit: false,
+      assetsInlineLimit: singleFile ? 100000000 : 4096,
+      cssCodeSplit: !singleFile,
     },
     plugins: [
       react(),
       tailwindcss(),
-      viteSingleFile(),
+      ...(singleFile ? [viteSingleFile()] : []),
       {
         name: 'local-taffy-report',
         configureServer(server) {
@@ -47,28 +55,10 @@ export default defineConfig(() => {
           });
         },
       },
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-        },
-      },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': import.meta.dirname,
       },
     },
     server: {

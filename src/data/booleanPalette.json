@@ -1,0 +1,162 @@
+[
+  {
+    "id": "purple.deep",
+    "hex": "#220227",
+    "grey": "#202020",
+    "family": "purple",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "purple.medium",
+    "hex": "#410053",
+    "grey": "#383838",
+    "family": "purple",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "purple.primary",
+    "hex": "#600087",
+    "grey": "#505050",
+    "family": "purple",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "purple.cool",
+    "hex": "#932C78",
+    "grey": "#686868",
+    "family": "purple",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "green.deep",
+    "hex": "#162D10",
+    "grey": "#888888",
+    "family": "green",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "green.medium",
+    "hex": "#31651D",
+    "grey": "#A0A0A0",
+    "family": "green",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "green.joint",
+    "hex": "#50A628",
+    "grey": "#B8B8B8",
+    "family": "green",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "green.secondary",
+    "hex": "#36FF00",
+    "grey": "#D0D0D0",
+    "family": "green",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "neutral.black",
+    "hex": "#0C080D",
+    "grey": "#0C0C0C",
+    "family": "neutral",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "neutral.dark",
+    "hex": "#404040",
+    "grey": "#404040",
+    "family": "neutral",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "neutral.mid",
+    "hex": "#808080",
+    "grey": "#808080",
+    "family": "neutral",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "neutral.light",
+    "hex": "#BFBFBF",
+    "grey": "#BFBFBF",
+    "family": "neutral",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "neutral.white",
+    "hex": "#FFFFFF",
+    "grey": "#FFFFFF",
+    "family": "neutral",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": false
+  },
+  {
+    "id": "yellow.green",
+    "hex": "#A2D20F",
+    "grey": "#DCDCDC",
+    "family": "yellow",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": true
+  },
+  {
+    "id": "yellow.warm",
+    "hex": "#F0BF39",
+    "grey": "#E8E8E8",
+    "family": "yellow",
+    "normalizable": true,
+    "locked": true,
+    "replaceable": false,
+    "reserved": true
+  },
+  {
+    "id": "red.emergency",
+    "hex": "#D34B4B",
+    "grey": "#707070",
+    "family": "red",
+    "normalizable": false,
+    "locked": true,
+    "replaceable": false,
+    "reserved": true
+  }
+]

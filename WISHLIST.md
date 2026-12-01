@@ -1,0 +1,157 @@
+# Bytruvyan feature ledger
+
+Entries track scope and order. Each release gate requires verification in the app.
+
+## Base poser
+
+- PP-001 Live dragging
+- PP-002 Structural integrity
+- PP-003 Mathematical economy
+- PP-004 Single authoritative pose
+- PP-005 Modifier consistency
+- PP-006 Reachable targets
+- PP-007 Regression protection
+- PP-008 Idle efficiency
+- PP-009 Visual efficiency
+- PP-010 Gesture cancellation
+- PP-011 Snapback toggle
+- PP-012 Default T-pose
+- PP-013 Command retention
+- PP-014 Command continuation
+- PP-015 Ordinary click reset
+- PP-016 Nearest-joint selection
+- PP-017 Shift FK
+- PP-018 Space navigation
+- PP-019 Double-click pinning
+- PP-020 Remembered anchors
+- PP-021 Universal OK
+- PP-022 Command OK
+- PP-023 Confirmation suppression
+- PP-024 Laser Tape terminology
+- PP-025 Option gaze
+- PP-026 Option attachment
+- PP-027 Dual measurement
+- PP-031 Undo/Redo
+- PP-033 Front/Back
+- PP-034 Reduced motion
+- PP-036 Feature registry
+- PP-054 TAFFY integration
+- PP-055 Heel-only Gum Engine. Gum explains why Bytruvyus begins stuck to the ground. The Journey reveals this through the existing heel interaction.
+- PP-056 Perfect contact dot at planted heel
+- PP-057 Single elastic line when heel is pulled
+- PP-058 Increasing, eased resistance before detachment
+- PP-059 Deliberate Gum snap
+- PP-060 Persistent unplanting despite Snapback
+- PP-061 Automatic heel replanting
+- PP-062 Passive toe anchoring without Gum
+- PP-063 Heel-to-toe support transfer
+- PP-064 Last-contact protection
+- PP-077 Elastic Laser Tape
+- PP-078 Independent dual tapes
+- PP-079 Scene-object attachment
+- PP-080 Persistent gaze
+- PP-081 Face Cannon exit release
+- PP-082 Orb impact detection
+- PP-083 Recoil
+- PP-084 Pencyl
+- PP-085 Ink strokes
+- PP-086 Automatic line measurement
+- PP-087 Pyxl.Artifacts
+- PP-088 Environmental pins
+- PP-089 Prop displacement
+- PP-090 Jump Engine
+- PP-091 Automatic landing
+- PP-092 Deterministic object trajectories
+- PP-131 Portable pose JSON
+
+## Optional Journey
+
+- PP-028 Tutorial access
+- PP-029 Tutorial exit
+- PP-030 Full tutorial reset
+- PP-032 Contextual hints
+- PP-035 Ghost Guidance
+- PP-093 Intertitle Mode
+- PP-094 Elastisnap
+- PP-095 Welcome.Pyrsyn
+- PP-096 Y/N choice
+- PP-097 Planquette
+- PP-098 Instant letter selection
+- PP-099 Universal confirmation
+- PP-100 Optymyzation
+- PP-101 Artifact encounter
+- PP-102 Elastistomp
+- PP-103 Gum lesson
+- PP-104 Synchronized name completion
+- PP-105 Strike a pose
+- PP-106 Snapback joke
+- PP-107 Undo lesson
+- PP-108 Retention lesson
+- PP-109 Pencyl discovery
+- PP-110 Dual Laser Tape
+- PP-111 Pencyl drop
+- PP-112 Trapped hand
+- PP-113 Break free
+- PP-114 Draw a line
+- PP-115 Measure the line
+- PP-116 Artifact hazard
+- PP-117 Immediate reset
+
+## Post-intro roadmap
+
+- PP-037 Joint sensor
+- PP-038 Blurred halo
+- PP-039 Pressure sensing
+- PP-040 Mathematical cleanness
+- PP-041 Balance sensing
+- PP-042 Unified spectrum
+- PP-043 Critical override
+- PP-044 Mechanical baseline
+- PP-045 Independent behavior toggles
+- PP-046 Strict Balance
+- PP-047 Propagation adjustment
+- PP-048 Layered presets
+- PP-049 Custom presets
+- PP-050 Conflict detection
+- PP-051 Reversible quick fixes
+- PP-052 Retention scope
+- PP-053 Recovery selection
+- PP-065 Elastic behavior of unplanted limbs
+- PP-066 Gravity-influenced knee flexion
+- PP-067 Natural hanging free leg
+- PP-068 Hip lowering during single-foot support
+- PP-069 Torso counterbending
+- PP-070 Arm counterbalancing
+- PP-071 Independent forearm and hand compensation
+- PP-072 Whole-body reaction to torso manipulation
+- PP-073 Context-dependent elasticity
+- PP-074 Bounded momentum and damping
+- PP-075 Exact reverse-motion recovery
+- PP-076 Alternative reverse cursor-path recovery
+- PP-118 Independently accessible lessons
+- PP-119 Adaptive contextual guidance
+- PP-120 Feature discovery tracking
+- PP-121 Combined-feature exercises
+- PP-122 Immediate unrestricted experimentation
+- PP-123 Local progress tracking
+- PP-124 Optional mathematical explanations
+- PP-125 Behavioral experiments
+- PP-126 Environmental experiments
+- PP-127 Mathematical experiments
+- PP-128 Structural experiments on isolated copies
+- PP-129 Preserve, fork and export experiments
+- PP-130 Deliberate integration into the core
+- PP-132 Portable configuration presets
+- PP-133 Lottie export validation
+- PP-134 SVG pose export
+- PP-135 Reusable independent rig controller
+- PP-136 Independent hand experimentation
+- PP-137 Independent foot experimentation
+- PP-138 Independent skull experimentation
+- PP-139 User-authored asset replacement
+- PP-140 Touch and stylus gesture support
+- PP-141 Standalone mathematical demonstrations
+- PP-142 Standalone creative mini-apps
+- PP-143 Figma design and asset experimentation
+- PP-144 Narrow SVG versus Canvas performance experiment
+- PP-145 Versioned experiment archive

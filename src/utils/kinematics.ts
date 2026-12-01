@@ -1,3 +1,4 @@
+import { COLLAR_INNER_SVG, COLLAR_OUTER_SVG, intersectCollarLinks } from './collarGeometry';
 import {
   COLLAR_LINK_SCALE,
   FACEPLATE_SLIDE_LIMIT_SVG,
@@ -674,31 +675,12 @@ export function setShoulderSwivelSeparation(
 
 function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoint> {
   const computed = {} as Record<JointId, ComputedJoint>;
-  const neckSpec = JOINT_SPEC_MAP.neck;
-  const neckLengthSvg = neckSpec.restTip
-    ? Math.hypot(
-        neckSpec.restTip[0] - neckSpec.restPivot[0],
-        neckSpec.restTip[1] - neckSpec.restPivot[1]
-      ) / SVG_MODEL_CONSTANTS.puppytScaleFactor
-    : 0;
-  const maxNeckLift = neckLengthSvg / 2;
-  const neckSeparation = state.neckCollarSeparation ?? { x: 0, y: 0 };
-  const swivelSeparation = state.shoulderSwivelSeparation ?? { x: 0, y: 0 };
-  const neckLiftRatio =
-    maxNeckLift > 0 ? Math.max(0, Math.min(1, (state.neckLift ?? 0) / maxNeckLift)) : 0;
-  const maxSeparationPx =
-    maxNeckLift * SVG_MODEL_CONSTANTS.puppytScaleFactor * PUPPYT_TO_EVOLVED_SCALE;
-  const separationRatio =
-    maxSeparationPx > 0
-      ? Math.max(0, Math.min(1, Math.hypot(neckSeparation.x, neckSeparation.y) / maxSeparationPx))
-      : 0;
-  const neckCollarPressureRatio = Math.max(neckLiftRatio, separationRatio);
-  const maxSwivelSepPx = getShoulderSwivelMaxSeparationPx();
-  const shoulderSwivelPressureRatio =
-    maxSwivelSepPx > 0
-      ? Math.max(0, Math.min(1, Math.hypot(swivelSeparation.x, swivelSeparation.y) / maxSwivelSepPx))
-      : 0;
-  const easedNeckLift = neckCollarPressureRatio ** 2 * (3 - 2 * neckCollarPressureRatio);
+  // Mandatory FK attachments are never translated by the deprecated free magnets.
+  // Keep old fields readable for pose import, but do not let them move the navel,
+  // collar hub or neck socket. The neck and thorax share the FK reference pivot.
+  const neckCollarPressureRatio = 0;
+  const shoulderSwivelPressureRatio = 0;
+  const easedNeckLift = 0;
 
   // Pre-compute rigid non-stretching hip pair so hip bones strictly rotate without growing
   const pelvisScaleLen = Math.max(
@@ -806,14 +788,7 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
     const parent = computed[spec.parentId];
     let pivotX = spec.restPivot[0];
     let pivotY = spec.restPivot[1];
-    if (spec.id === 'neck') {
-      const neckLength = spec.restTip
-        ? Math.hypot(spec.restTip[0] - spec.restPivot[0], spec.restTip[1] - spec.restPivot[1]) /
-          SVG_MODEL_CONSTANTS.puppytScaleFactor
-        : 0;
-      const neckLift = Math.max(0, Math.min(neckLength / 2, state.neckLift ?? 0));
-      pivotY -= neckLift * SVG_MODEL_CONSTANTS.puppytScaleFactor;
-    } else if (spec.id === 'lip') {
+    if (spec.id === 'lip') {
       const offsetX = Math.max(
         -FACEPLATE_SLIDE_LIMIT_SVG,
         Math.min(FACEPLATE_SLIDE_LIMIT_SVG, state.faceplateOffsetX ?? 0)
@@ -826,13 +801,6 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
       pivotY += offsetY * SVG_MODEL_CONSTANTS.puppytScaleFactor;
     }
     const originPt = applyAffine(parent.boneMatrix, pivotX, pivotY);
-    if (spec.id === 'neck') {
-      originPt.x += neckSeparation.x;
-      originPt.y += neckSeparation.y;
-    } else if (spec.id === 'swivelR' || spec.id === 'swivelL') {
-      originPt.x += neckSeparation.x + swivelSeparation.x;
-      originPt.y += neckSeparation.y + swivelSeparation.y;
-    }
     const restWorldDeg = spec.restTip
       ? vecAngleDeg(spec.restPivot, spec.restTip)
       : parent.restWorldDeg;
@@ -901,18 +869,13 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
       const side: 'R' | 'L' = isRight ? 'R' : 'L';
       const thorax = computed.thorax;
       const collarAnchor = {
-        x: thorax.x + neckSeparation.x,
-        y: thorax.y + neckSeparation.y,
+        x: thorax.x,
+        y: thorax.y,
       };
       const lumbar = computed.lumbar;
       const acromion = computed[isRight ? 'acromionR' : 'acromionL'];
-      const halfClavLen =
-        Math.hypot(
-          (spec.restTip?.[0] ?? spec.restPivot[0]) - spec.restPivot[0],
-          (spec.restTip?.[1] ?? spec.restPivot[1]) - spec.restPivot[1]
-        ) *
-        PUPPYT_TO_EVOLVED_SCALE *
-        COLLAR_LINK_SCALE;
+      const halfClavLen = COLLAR_INNER_SVG * SVG_MODEL_CONSTANTS.stageScale;
+      const outerLength = COLLAR_OUTER_SVG * SVG_MODEL_CONSTANTS.stageScale;
 
       const spineDx = thorax.x - lumbar.x;
       const spineDy = thorax.y - lumbar.y;
@@ -935,16 +898,11 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
         armElevDeg,
         acroLiftPx
       );
-      const toggle = solveToggleHinge2Link(
-        collarAnchor,
-        acromion,
-        halfClavLen,
-        foldSign,
-        spineUpHint
-      );
-
-      const midX = toggle.pMid.x;
-      const midY = toggle.pMid.y;
+      const mid = intersectCollarLinks(collarAnchor, acromion, halfClavLen, outerLength, foldSign, spineUpHint);
+      // Infeasible imported scales remain visibly measurable instead of stretching the inner link.
+      const dx=acromion.x-collarAnchor.x,dy=acromion.y-collarAnchor.y,d=Math.max(1e-9,Math.hypot(dx,dy));
+      const midX = mid?.x ?? collarAnchor.x + halfClavLen*dx/d;
+      const midY = mid?.y ?? collarAnchor.y + halfClavLen*dy/d;
 
       const worldAngle = Math.atan2(midY - collarAnchor.y, midX - collarAnchor.x) * RAD_TO_DEG;
       const cumulativeDeltaDeg = normalizeAngleDeg(worldAngle - restWorldDeg);
@@ -952,7 +910,7 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
         collarAnchor.x,
         collarAnchor.y,
         worldAngle,
-        PUPPYT_TO_EVOLVED_SCALE * COLLAR_LINK_SCALE,
+        PUPPYT_TO_EVOLVED_SCALE * COLLAR_INNER_SVG / Math.hypot(49.5,2.5),
         PUPPYT_TO_EVOLVED_SCALE * scaleWid,
         restWorldDeg,
         spec.restPivot[0],
@@ -983,13 +941,7 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
     if (spec.id === 'clavOuterR' || spec.id === 'clavOuterL') {
       const isRight = spec.id === 'clavOuterR';
       const acromion = computed[isRight ? 'acromionR' : 'acromionL'];
-      const halfClavLen =
-        Math.hypot(
-          (spec.restTip?.[0] ?? spec.restPivot[0]) - spec.restPivot[0],
-          (spec.restTip?.[1] ?? spec.restPivot[1]) - spec.restPivot[1]
-        ) *
-        PUPPYT_TO_EVOLVED_SCALE *
-        COLLAR_LINK_SCALE;
+      const halfClavLen = COLLAR_OUTER_SVG * SVG_MODEL_CONSTANTS.stageScale;
 
       const worldAngle =
         Math.atan2(acromion.y - originPt.y, acromion.x - originPt.x) * RAD_TO_DEG;
@@ -999,7 +951,7 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
         originPt.x,
         originPt.y,
         worldAngle,
-        PUPPYT_TO_EVOLVED_SCALE * COLLAR_LINK_SCALE,
+        PUPPYT_TO_EVOLVED_SCALE * COLLAR_OUTER_SVG / Math.hypot(49.5,2.5),
         PUPPYT_TO_EVOLVED_SCALE * scaleWid,
         restWorldDeg,
         spec.restPivot[0],
@@ -1048,8 +1000,8 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
 
       const thorax = computed.thorax;
       const collarAnchor = {
-        x: thorax.x + neckSeparation.x,
-        y: thorax.y + neckSeparation.y,
+        x: thorax.x,
+        y: thorax.y,
       };
       const thoraxTilt = thorax ? thorax.localAngle : (state.joints.thorax?.localAngle ?? 0);
       bondedLocalAngle = behavior.effectiveLocalAngle + thoraxTilt * 0.35;
@@ -1070,7 +1022,8 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
         PUPPYT_TO_EVOLVED_SCALE *
         COLLAR_LINK_SCALE;
       const maxReach = halfClavLen * 2;
-      const allowedChord = maxReach;
+      const minReach = (COLLAR_INNER_SVG - COLLAR_OUTER_SVG) * SVG_MODEL_CONSTANTS.stageScale;
+      let allowedChord = maxReach;
 
       const swivelRadius =
         Math.hypot(
@@ -1088,7 +1041,8 @@ function evaluateRawArmature(state: ArmatureState): Record<JointId, ComputedJoin
         desiredAcroY - collarAnchor.y
       );
 
-      if (desiredChordDist > allowedChord + 1e-4) {
+      if (desiredChordDist < minReach) allowedChord = minReach;
+      if (desiredChordDist > allowedChord + 1e-4 || desiredChordDist < minReach - 1e-4) {
         const sx = collarAnchor.x - originPt.x;
         const sy = collarAnchor.y - originPt.y;
         const dSpine = Math.hypot(sx, sy);
@@ -2465,10 +2419,14 @@ export function applyDigitSeparationCoupling(
     };
   }
 
-  const nextOtherLocal = applyJointAngleConstraint(
-    otherRt.localAngle + excess,
-    continuous
-  );
+  const previousSeparation = Math.abs(shortestAngleDelta(otherRt.localAngle, drivenRt.localAngle));
+  const drivenStep = Math.abs(shortestAngleDelta(drivenRt.localAngle, resolvedDriven));
+  // Imported and hammer poses can already exceed the separation limit.
+  // Work off that excess as the pointer moves, without snapping on pickup.
+  const correction = previousSeparation > DIGIT_SEPARATION_CLAMP_DEG + 0.5
+    ? Math.sign(excess) * Math.min(Math.abs(excess), 2 * drivenStep)
+    : excess;
+  const nextOtherLocal = applyJointAngleConstraint(otherRt.localAngle + correction, continuous);
 
   return {
     ...state,
@@ -3350,6 +3308,9 @@ export function solvePressurePlateContact(
   const startGroundY =
     options?.startGroundY ??
     Math.max(initial.footR.y, initial.footL.y, initial.toeR.y, initial.toeL.y);
+  if (Math.abs(targetY - startGroundY) < 1e-6) {
+    return { armature: state, pressurePlateY: startGroundY, atHardStop: false };
+  }
   const solver = options?.solver ?? 'analytical';
 
   const initialPins = {
@@ -3530,11 +3491,11 @@ export function solvePressurePlateContact(
   }
 
   const pressurePlateY = movingDown
-    ? Math.min(targetY, hardStopY)
-    : Math.max(targetY, hardStopY);
+    ? Math.max(startGroundY, Math.min(targetY, hardStopY))
+    : Math.min(startGroundY, Math.max(targetY, hardStopY));
 
   return {
-    armature: solveAtY(pressurePlateY),
+    armature: pressurePlateY === startGroundY ? state : solveAtY(pressurePlateY),
     pressurePlateY,
     atHardStop: true,
   };

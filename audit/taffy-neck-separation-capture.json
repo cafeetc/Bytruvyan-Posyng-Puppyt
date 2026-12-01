@@ -1,0 +1,1138 @@
+{
+  "version": 2,
+  "code": "IK_STALL",
+  "inspect": "kinematics.ts",
+  "guidance": "Compare cursor travel with joint motion and check reach, pin and limit constraints.",
+  "time": "2026-11-29T16:59:14.276Z",
+  "runId": "d9ca8254-f80f-4127-9750-ba2899cf2fb1",
+  "startCursor": [
+    198,
+    337.73895263671875
+  ],
+  "targetCursor": [
+    198,
+    382.69478909028317
+  ],
+  "previous": {
+    "rootX": 681.5,
+    "rootY": 900,
+    "rootRotation": 0,
+    "hipToggleSign": 1,
+    "armSwivelR": 0,
+    "armSwivelL": 0,
+    "faceplateOffsetX": 0,
+    "faceplateOffsetY": 0,
+    "neckLift": 0,
+    "neckCollarSeparation": {
+      "x": 0,
+      "y": 19.549999999999997
+    },
+    "shoulderSwivelSeparation": {
+      "x": 0,
+      "y": 0
+    },
+    "loinStretchRatio": 0,
+    "continuousSpin": true,
+    "internalKeystone": "navel",
+    "environmentalAnchor": "navel",
+    "isAnchorPinned": true,
+    "joints": {
+      "pelvis": {
+        "localAngle": 0,
+        "mode": "ROOT",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "lumbar": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thorax": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "ribR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "ribL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "neck": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "head": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "lip": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "chinTip": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "acromionR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "braceR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "clavOuterR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "humerusR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "forearmR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "handR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbR": {
+        "localAngle": -22.5,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "acromionL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "braceL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "clavOuterL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "humerusL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "forearmL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "handL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbL": {
+        "localAngle": 22.5,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "hipR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "femurR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "shinR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "footR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "toeR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "hipL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "femurL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "shinL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "footL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "toeL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      }
+    }
+  },
+  "target": "neck-collar-magnet/true/",
+  "measurements": {
+    "stalledFrames": 5,
+    "cursorPixels": 14.682358993976038
+  },
+  "reason": "Friction: stalled response",
+  "cycle": 61,
+  "frame": 13,
+  "cursor": [
+    198,
+    360.21687086350096
+  ],
+  "start": {
+    "rootX": 681.5,
+    "rootY": 900,
+    "rootRotation": 0,
+    "hipToggleSign": 1,
+    "armSwivelR": 0,
+    "armSwivelL": 0,
+    "faceplateOffsetX": 0,
+    "faceplateOffsetY": 0,
+    "neckLift": 0,
+    "neckCollarSeparation": {
+      "x": 0,
+      "y": 0
+    },
+    "shoulderSwivelSeparation": {
+      "x": 0,
+      "y": 0
+    },
+    "loinStretchRatio": 0,
+    "continuousSpin": true,
+    "internalKeystone": "navel",
+    "environmentalAnchor": "navel",
+    "isAnchorPinned": true,
+    "joints": {
+      "pelvis": {
+        "localAngle": 0,
+        "mode": "ROOT",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "lumbar": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thorax": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "ribR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "ribL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "neck": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "head": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "lip": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "chinTip": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "acromionR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "braceR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "clavOuterR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "humerusR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "forearmR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "handR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbR": {
+        "localAngle": -22.5,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "acromionL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "braceL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "clavOuterL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "humerusL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "forearmL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "handL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbL": {
+        "localAngle": 22.5,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "hipR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "femurR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "shinR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "footR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "toeR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "hipL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "femurL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "shinL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "footL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "toeL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      }
+    }
+  },
+  "actual": {
+    "rootX": 681.5,
+    "rootY": 900,
+    "rootRotation": 0,
+    "hipToggleSign": 1,
+    "armSwivelR": 0,
+    "armSwivelL": 0,
+    "faceplateOffsetX": 0,
+    "faceplateOffsetY": 0,
+    "neckLift": 0,
+    "neckCollarSeparation": {
+      "x": 0,
+      "y": 19.549999999999997
+    },
+    "shoulderSwivelSeparation": {
+      "x": 0,
+      "y": 0
+    },
+    "loinStretchRatio": 0,
+    "continuousSpin": true,
+    "internalKeystone": "navel",
+    "environmentalAnchor": "navel",
+    "isAnchorPinned": true,
+    "joints": {
+      "pelvis": {
+        "localAngle": 0,
+        "mode": "ROOT",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "lumbar": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thorax": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "ribR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "ribL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "neck": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "head": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "lip": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "chinTip": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "acromionR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "braceR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "clavOuterR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "humerusR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "forearmR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "handR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbR": {
+        "localAngle": -22.5,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerTipR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "swivelTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "acromionL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "braceL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "clavOuterL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "humerusL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "forearmL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "handL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbL": {
+        "localAngle": 22.5,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "thumbTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "fingerTipL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "hipR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "femurR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "shinR": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "footR": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "toeR": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "hipL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "femurL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "shinL": {
+        "localAngle": 0,
+        "mode": "FK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "footL": {
+        "localAngle": 0,
+        "mode": "IK",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      },
+      "toeL": {
+        "localAngle": 0,
+        "mode": "PIN",
+        "physicsMode": "twins",
+        "modeERatio": 1,
+        "scaleLength": 1,
+        "scaleWidth": 1
+      }
+    }
+  }
+}

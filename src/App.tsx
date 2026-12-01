@@ -1,3 +1,4 @@
+import { useAnimationTable } from './film/AnimationTable';
 import { usePuppetSession } from './interaction/usePuppetSession';
 import { JourneyOverlay, PuppetControls } from './components/JourneyOverlay';
 import { TaffyEngine } from './components/TaffyEngine';
@@ -164,10 +165,13 @@ export default function App() {
   const viewportProfile = useViewportSensor();
   const [pageId] = useState<PageId>(INITIAL_PAGE);
   const [darkMode, setDarkMode] = useState(false);
+  const [legacyModel, setLegacyModel] = useState(false);
   const [greyscaleMode, setGreyscaleMode] = useState(true);
+  const [trueGreyscale, setTrueGreyscale] = useState(false);
   const [colorActivationLevel, setColorActivationLevel] = useState(0);
+  const [pencilLifted, setPencilLifted] = useState(false);
   const [pencilMode, setPencilMode] = useState(false);
-  const [fingerGunsMode, setFingerGunsMode] = useState(false);
+  const [fingerGunsMode, setFingerGunsMode] = useState(true);
   const [inkBullets, setInkBullets] = useState<InkBulletsState>(() =>
     createInitialInkBulletsState(DEFAULT_FINGER_GUN_CAPACITY)
   );
@@ -973,7 +977,7 @@ export default function App() {
       const {
         shouldSnapBack,
         shouldResetToTPose,
-        targetArmature,
+        targetArmature: snapbackArmature,
         targetPressurePlateY,
       } = resolveSnapbackDestination({
         snapbackEnabled: snapbackRef.current,
@@ -981,11 +985,12 @@ export default function App() {
         currentArmature,
         canvasOrigin: DEFAULT_CANVAS_ORIGIN,
       });
-      if (shouldSnapBack) {
-        const currentPlateY = engine.getConstraints().pressurePlateY;
-        if (currentPlateY !== targetPressurePlateY) {
-          engine.setConstraints({ pressurePlateY: targetPressurePlateY });
-        }
+      const { pressurePlateY, groundY } = engine.getConstraints();
+      const shiftY = (pressurePlateY ?? groundY) - (targetPressurePlateY ?? groundY);
+      let targetArmature = snapbackArmature;
+      if (shouldSnapBack && shiftY) {
+        const pelvis = computeArmature(snapbackArmature, DEFAULT_CANVAS_ORIGIN).pelvis;
+        targetArmature = { ...snapbackArmature, rootX: pelvis.x, rootY: pelvis.y + shiftY, isAnchorPinned: false };
       }
 
       if (releaseInfo?.faceplateRelease) {
@@ -1722,6 +1727,23 @@ export default function App() {
     };
   }, [introStage, planquetteName, handleSubmitPyrsonName]);
 
+  const table = useAnimationTable({
+    readPose: () => engine.getArmature(),
+    writePose: next => engine.setArmature(next),
+    resetPose: () => engine.resetToTPose({ preserveConstraints: true }),
+    camera: { zoom: camera.zoom, pan: camera.pan },
+    writeCamera: next => setCamera({ ...next, userEdited: true }),
+    size: viewportSize, lip: computedJoints.lip, head: computedJoints.head,
+    onOpeningChoice: () => session.startJourney('name'),
+    choicePoints: [
+      { part: 'head', point: computedJoints.lip, radius: session.faceRadius },
+      ...(['fingerTipR', 'fingerTipL'] as const).map(id => ({ part: 'hands' as const, point: computedJoints[id], radius: 12 })),
+      ...(['toeR', 'toeL'] as const).map(id => ({ part: 'feet' as const, point: computedJoints[id], radius: 12 })),
+    ],
+  });
+  useEffect(() => {
+    table.checkChoice();
+  }, [computedJoints, table.holding]);
   const readTaffyPose = useCallback(() => engine.getArmature(), [engine]);
   const liveJSON = useMemo(() => (jsonDraft === null ? serializePose(pose.armature, false) : jsonDraft), [pose.armature, jsonDraft]);
   const dualLaserVisual: DualLaserVisualState | null =
@@ -1787,12 +1809,21 @@ export default function App() {
     <div
       className="pose-studio h-[100dvh] w-screen flex flex-col overflow-hidden"
       style={{ '--studio-color-activation': colorActivationLevel.toFixed(2) } as CSSProperties}
+      data-true-greyscale={trueGreyscale}
+      data-model-view={legacyModel ? 'legacy' : 'fk'}
+      data-film-intertitle={table.intertitle}
       data-greyscale-mode={greyscaleMode ? 'true' : 'false'}
       data-color-activation={colorActivationLevel.toFixed(2)}
       data-pencil-mode={pencilMode ? 'true' : 'false'}
       data-finger-guns-mode={fingerGunsMode ? 'true' : 'false'}
       data-pencil-stroke-count={pencilStrokes.length}
       data-stage-object-count={INTRO_STAGE_OBJECTS.length}
+      data-jump-count={session.jumpCount}
+      data-landed-jump-count={session.landedJumpCount}
+      data-jump-phase={session.jumpState.phase}
+      data-jump-elapsed={session.jumpState.elapsed}
+      data-loin-clearance={session.jumpState.loinClearance}
+      data-shin-length={session.jumpState.shinLength}
       data-snapback-enabled={snapback ? 'true' : 'false'}
       data-snapback-target={customSnapbackTarget ? 'pose' : 'tpose'}
       data-tpose-active={tPoseActive ? 'true' : 'false'}
@@ -1829,6 +1860,12 @@ export default function App() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="Puppet model" className="flex gap-1">
+            <button type="button" className="studio-control px-2 py-1 text-xs aria-pressed:text-[#6EE7B7]"
+              aria-pressed={!legacyModel} onClick={() => setLegacyModel(false)}>FK</button>
+            <button type="button" className="studio-control px-2 py-1 text-xs aria-pressed:text-[#6EE7B7]"
+              aria-pressed={legacyModel} onClick={() => setLegacyModel(true)}>Legacy</button>
+          </div>
           <span className="hidden lg:flex items-center gap-2 mr-2 font-vera text-[9px] tracking-[0.18em] text-[#9F8EAA]">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#79B98B]" />
             ARCHIVE PLATE / 22
@@ -1892,6 +1929,7 @@ export default function App() {
             type="button"
             aria-pressed={snapback}
             data-testid="button-toggle-snapback"
+            aria-label="Snapback"
             onClick={() => session.toggleSnapback()}
             title="Toggle elastic snapback to T-Pose on release"
             className={`studio-control px-2.5 py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
@@ -1938,7 +1976,7 @@ export default function App() {
             aria-pressed={pencilMode}
             data-testid="button-toggle-pencil"
             onClick={() => setPencilMode((prev) => !prev)}
-            title="Vandalize the canvas (P)"
+            title="Toggle Pencil mode (P). Hold Shift to lift."
             className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               pencilMode
                 ? 'bg-[#2C143B] border-[#4ADE80]/70 text-[#FAF6FF]'
@@ -1946,7 +1984,7 @@ export default function App() {
             }`}
           >
             <Pencil className={`w-3.5 h-3.5 ${pencilMode ? 'text-[#4ADE80]' : ''}`} />
-            <span className="hidden sm:inline">Pencil</span>
+            <span>{pencilMode ? (pencilLifted ? 'Pencil lifted' : 'Pencil down') : 'Pencil'}</span>
             <kbd className="hidden md:inline text-[9px] opacity-75">P</kbd>
           </button>
 
@@ -2002,9 +2040,9 @@ export default function App() {
 
           <button
             type="button"
-            aria-pressed={greyscaleMode}
+            aria-pressed={greyscaleMode && !trueGreyscale}
             data-testid="button-toggle-greyscale"
-            onClick={() => setGreyscaleMode((prev) => !prev)}
+            onClick={() => { setGreyscaleMode(trueGreyscale || !greyscaleMode); setTrueGreyscale(false); }}
             title="Toggle Greyscale mode with selective active highlights"
             className={`studio-control px-2 sm:px-2.5 py-1 sm:py-1.5 font-vera text-[10px] font-bold rounded-[2px] border flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               greyscaleMode
@@ -2014,6 +2052,11 @@ export default function App() {
           >
             <Contrast className={`w-3.5 h-3.5 ${greyscaleMode ? 'text-[#C084FC]' : ''}`} />
             <span className="hidden sm:inline">Greyscale</span>
+          </button>
+          <button type="button" aria-pressed={trueGreyscale}
+            onClick={() => setTrueGreyscale(value => !value)}
+            className="studio-control px-2 py-1 font-vera text-[10px] font-bold border border-[#EBE0F5]/20 text-[#EFEAF4] aria-pressed:border-[#6EE7B7]">
+            True Greyscale
           </button>
 
 
@@ -2059,10 +2102,12 @@ export default function App() {
             <span className="hidden sm:inline">Guide</span>
           </button>
         </div>
-        <PuppetControls session={session}
-          onStart={() => { cancelPoseTransition(); session.startJourney(); }}
+        {table.mode === 'off' && session.stage === 'off' && <button className="studio-control px-2 py-1 text-xs"
+          onClick={() => { cancelPoseTransition(); table.open(false); }}>Film Editor</button>}
+        {table.mode === 'off' && <PuppetControls session={session}
+          onStart={() => { cancelPoseTransition(); table.open(true); }}
           onExit={() => { cancelPoseTransition(); session.exitJourney(); }}
-          onReset={() => { cancelPoseTransition(); preservedPoseRef.current = null; preservedReleaseRef.current = null; session.fullReset(); }} />
+          onReset={() => { cancelPoseTransition(); preservedPoseRef.current = null; preservedReleaseRef.current = null; session.fullReset(); }} />}
       </header>
 
       {/* Primary Interactive Posing Canvas */}
@@ -2087,6 +2132,7 @@ export default function App() {
         <BookStageCanvas
           pageId={pageId}
           grid={DEFAULT_GRID}
+          legacyModel={legacyModel}
           darkMode={darkMode}
           greyscaleMode={greyscaleMode}
           pencilMode={pencilMode}
@@ -2095,11 +2141,13 @@ export default function App() {
           onInkBulletsChange={setInkBullets}
           pencilStrokes={pencilStrokes}
           onPencilStrokesChange={setPencilStrokes}
+          onPencilLiftChange={setPencilLifted}
           zoom={camera.zoom}
           pan={camera.pan}
           armature={pose.armature}
           computedJoints={computedJoints}
           selectedJointId={selectedJointId}
+          hitRadiusMultiplier={viewportProfile.isTouch ? viewportProfile.hitRadiusMultiplier : 1}
           onZoomChange={handleZoomChange}
           onPanChange={handlePanChange}
           onViewportResize={handleViewportResize}
@@ -2112,21 +2160,27 @@ export default function App() {
           onCommitPoseHistory={commitPoseHistory}
           rigSystems={constraints}
           showDorsalSpines={constraints.showDorsalSpines ?? false}
-          onUpdateRigSystems={handleUpdateRigSystems}
+          onStartPressurePlate={() => session.cancelRecovery()}
+          onCommitPressurePlate={(pose, height) => session.moveGround(pose, height)}
           planquetteReachActive={session.stage === 'name' || session.confirming || session.drawing || session.stage === 'absorb'}
-          inputBlocked={session.airborne}
+          inputBlocked={session.airborne || (table.mode === 'play' && !table.holding)}
           inputResetKey={session.resetVersion}
           confirmationActive={session.confirming}
-          faceplateReachActive={session.stage === 'choice'}
+          faceplateReachActive={session.stage === 'choice' || table.holding}
           onGestureStart={(id, mode) => session.begin(id, mode)}
           onHoverWorld={point => session.hover(point)}
+          onConfirmPointer={(point, command) => session.confirmPointer(point, command)}
           onPinJoint={id => { cancelPoseTransition(); session.select(id); session.togglePin(id); }}
           onOrbSegment={(shot, from, to) => session.orbSegment(shot, from, to)}
           onFaceplateDragChange={handleFaceplateDragChange}
           onFaceplateDragMove={handleFaceplateDragMove}
           onPlanquetteDragChange={handlePlanquetteDragChange}
           onPlanquetteDragMove={handlePlanquetteDragMove}
-          onDragEnd={info => { if (info && !session.release(info)) handleElastiHoseSnap(info); }}
+          onDragEnd={info => {
+            if (info && !session.release(table.mode === 'edit' ? { ...info, preservePose: true } : info) && table.mode === 'off') {
+              handleElastiHoseSnap(info);
+            }
+          }}
           onCanvasClick={() => { if (!session.confirming) handleCanvasClick(); }}
           onColorActivationChange={setColorActivationLevel}
           energyBurstVisual={energyBurstVisual}
@@ -2135,14 +2189,16 @@ export default function App() {
           dualLaserVisual={dualLaserVisual}
           transitionTelemetry={transitionTelemetry}
           suppressHeavyFilter={
+            viewportProfile.isLowPerformance ||
             introStage !== 'complete' ||
             Boolean(energyBurstVisual?.active) ||
             isPoseTransitioning ||
             recoilFrame > 0
           }
           worldOverlay={<>
-            <JourneyOverlay session={session} />
-            {session.stage === 'off' && (
+            <JourneyOverlay session={session} legacyModel={legacyModel} darkMode={darkMode} greyscaleMode={greyscaleMode} />
+            {table.overlay}
+            {table.mode === 'off' && session.stage === 'off' && (
               <g pointerEvents="none" transform={`translate(${(computedJoints.footL.x + computedJoints.footR.x) / 2}, ${Math.max(computedJoints.footL.y, computedJoints.footR.y, computedJoints.toeL.y, computedJoints.toeR.y) + 18 / camera.zoom}) scale(${1 / camera.zoom})`}>
                 <text textAnchor="middle" className={`pose-first-drag font-vera text-xs ${hasDragged ? 'pose-first-drag-erased' : ''}`}
                   aria-hidden={hasDragged || undefined} fill={darkMode ? '#F4EFF9' : '#301A3C'}>Drag joints to pose</text>
@@ -2205,7 +2261,7 @@ export default function App() {
               <div>
                 <dt className="font-bold text-[#6EE7B7]">Pencil Mode (P), Finger Guns &amp; Greyscale</dt>
                 <dd className="text-[#E9DFF3]">
-                  Press P to turn extended fingertip lasers into drawing pencils with saved lines across modes. Toggle Finger Guns so moving the default thumb beyond the finger cocks like a clicky revolver hammer (click thumb to cock/fire) with light wrist inertia. Toggle Greyscale to keep the purple faceplate and active fingertips illuminated.
+                  Press P to turn extended fingertip lasers into drawing pencils with saved lines across modes. Hold Shift to lift the pencil. In Finger Guns mode, click or pull the thumb to cock it at 11 o’clock, then click anywhere on the canvas to fire. Hold Shift for repeat shots. Turn Finger Guns off for ordinary thumb posing. Toggle Greyscale to keep the purple faceplate and active fingertips illuminated.
                 </dd>
               </div>
               <div>
@@ -2221,6 +2277,7 @@ export default function App() {
       </main>
 
       {/* Bottom Coordinate & Camera Bar — Hidden during initial intro, slides in when welcomed */}
+      {table.controls}
       <footer
         data-chrome-visible={showChrome ? 'true' : 'false'}
         aria-hidden={!showChrome}
@@ -2345,7 +2402,7 @@ export default function App() {
             title="Import a Bitruvius JSON pose"
             className="studio-control px-2 py-1 font-vera text-[10px] font-bold rounded-[2px] border bg-[#1D1026] border-[#EBE0F5]/20 text-[#EFEAF4] hover:text-white hover:bg-[#2C143B] shrink-0 cursor-pointer"
           >Load</button>
-          <TaffyEngine readPose={readTaffyPose} />
+          <TaffyEngine readPose={readTaffyPose} onStart={() => { setPencilMode(false); session.stopDrawing(); }} />
           <input ref={poseFileInputRef} type="file" accept="application/json,.json" className="hidden" onChange={handleImportPose} />
           <span role="status">{jsonNotice}</span>
         </div>

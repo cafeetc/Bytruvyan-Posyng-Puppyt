@@ -72,27 +72,31 @@ test('moving thumb beyond finger clicks crisply into discrete revolver hammer de
   assert.ok(Math.abs(lNotch2.nextThumbLocalAngle - -REVOLVER_HAMMER_NOTCHES_DEG[2]) < 2);
 });
 
-test('clicking thumb in Finger Guns mode clicks hammer back notch-by-notch and fires back to rest from full cock', () => {
+test('clicking thumb in Finger Guns mode cocks to the final detent and fires back to rest from full cock', () => {
   const engine = createPoseEngine();
   let armature = engine.getArmature();
 
   // First click from rest cocks hammer back past finger
   const step1 = computeNextHammerClickAction({ side: 'R', armature });
   assert.equal(step1.didFireHammer, false);
-  assert.ok(step1.nextThumbLocalAngle > 20);
+  assert.equal(step1.nextThumbLocalAngle, 60);
+  assert.equal(computeNextHammerClickAction({ side: 'L', armature }).nextThumbLocalAngle, -60);
   assert.ok(step1.handImpulseDeg < 0);
 
   armature = {
     ...armature,
     joints: {
       ...armature.joints,
-      thumbR: { ...armature.joints.thumbR, localAngle: REVOLVER_HAMMER_NOTCHES_DEG[3] },
+      thumbR: { ...armature.joints.thumbR, localAngle: step1.nextThumbLocalAngle },
     },
   };
   // Clicking at full cock drops/fires hammer back to rest (-22.5°) with opposite wrist kick
   const fire = computeNextHammerClickAction({ side: 'R', armature });
   assert.equal(fire.didFireHammer, true);
   assert.equal(fire.nextThumbLocalAngle, -22.5);
+  const rapid = computeNextHammerClickAction({ side: 'R', armature, rapidFire: true });
+  assert.equal(rapid.didFireHammer, true);
+  assert.equal(rapid.nextThumbLocalAngle, 60);
   assert.ok(fire.handImpulseDeg > 0);
 });
 
@@ -176,4 +180,14 @@ test('gun smoke cloud produces ink blots with green and grey-purplish tones', ()
   assert.ok(cloud.some((p) => p.colorHex.toLowerCase().includes('4a6b57') || p.colorHex.toLowerCase().includes('6e8176') || p.colorHex.toLowerCase().includes('3c5748')));
   assert.ok(cloud.some((p) => p.colorHex.toLowerCase().includes('6b6478') || p.colorHex.toLowerCase().includes('5a466d') || p.colorHex.toLowerCase().includes('7d748b')));
   assert.ok(cloud[0].inkBlotPathD.startsWith('M'));
+});
+
+
+test('the final hammer detent stays latched if drag pressure backs off', () => {
+  const latched = computeRevolverHammerAngle({ side: 'R', fingerLocalDeg: 0, rawThumbLocalDeg: 65 });
+  const released = computeRevolverHammerAngle({
+    side: 'R', fingerLocalDeg: 0, rawThumbLocalDeg: 30, previousNotchIndex: latched.notchIndex,
+  });
+  assert.equal(latched.cockedDeg, 60);
+  assert.equal(released.nextThumbLocalAngle, latched.nextThumbLocalAngle);
 });
