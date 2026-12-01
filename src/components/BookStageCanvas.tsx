@@ -1,3 +1,4 @@
+import { TracedJointEffect } from './TracedJointEffect';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { JOINT_SPEC_MAP, REPO_STRAIN_CRIMSON } from '../data/digitalRig';
 import {
@@ -21,6 +22,7 @@ import {
   applyCollarSwivelDragInput,
   applyDigitSeparationCoupling,
   applyJointAngleConstraint,
+  applyUngroundedFootOrientation,
   clampPelvisRotationAboveHips,
   computeArmature,
   captureLimbBends,
@@ -67,14 +69,17 @@ import {
 import {
   CURSOR_STOP_DELAY_MS,
   DwellBurnFrame,
+  FACEPLATE_BOUNCE_DURATION_MS,
   FACEPLATE_SPOTLIGHT_REACH_MULTIPLIER,
   SENSE_ORB_DURATION_MS,
   SenseOrbVisualFrame,
   SpotlightPhaseProgress,
   computeFaceOuterPoint,
+  computeFaceplateBounceFrame,
   computeFaceplateSeeingRangeMaxPx,
   computeFaceplateLightProgress,
   computeHaloAbsorptionState,
+  computeOrbSmearTransform,
   computeSenseOrbFrame,
   computeSpotlightBeamState,
   computeVitruvianCircleBoundaryPin,
@@ -97,11 +102,12 @@ import {
 } from '../utils/proportions';
 import { DigitalMannequin } from './DigitalMannequin';
 import { ScanBorderLayer } from './ScanBorderLayer';
-import { resolveMannequinPalette } from '../utils/colorPalette';
+import { blendHexColors, resolveMannequinPalette } from '../utils/colorPalette';
 import {
   BOLD_LASER_VISION_STROKE_WIDTH,
   PENCIL_LASER_VISION_STOPS,
   PencilStroke,
+  PencilSide,
   STANDARD_PENCIL_STROKE_WIDTH,
   appendPencilPoint,
   buildStrokePathD,
@@ -129,10 +135,10 @@ import {
   createInitialInkBulletsState,
   getThumbCockedDeg,
   isThumbEligibleForFingerGunHammer,
+  isThumbHammerCocked,
   loadSingleInkBullet,
   stepGunSmokeCloud,
   stepHandHammerInertia,
-  thumbLocalFromCockedDeg,
 } from '../utils/fingerGuns';
 
 export interface FingerLaserVisualState {
@@ -192,6 +198,7 @@ export interface BookStageCanvasProps {
   inkBullets?: InkBulletsState;
   onInkBulletsChange?: React.Dispatch<React.SetStateAction<InkBulletsState>>;
   pencilStrokes?: readonly PencilStroke[];
+  onPencilLiftChange?: (lifted: boolean) => void;
   onPencilStrokesChange?: React.Dispatch<React.SetStateAction<PencilStroke[]>>;
   zoom: number;
   pan: { x: number; y: number };
@@ -209,8 +216,10 @@ export interface BookStageCanvasProps {
   onCancelPoseTransition?: () => void;
   onCommitPoseHistory: () => void;
   rigSystems: RigSystemsConfig;
+  snapbackEnabled?: boolean;
   showDorsalSpines?: boolean;
-  onUpdateRigSystems: (patch: Partial<RigSystemsConfig>) => void;
+  onStartPressurePlate: () => void;
+  onCommitPressurePlate: (armature: ArmatureState, height: number | undefined) => void;
   worldOverlay?: React.ReactNode;
   planquetteReachActive?: boolean;
   forceStageLightsUp?: boolean;
@@ -249,6 +258,7 @@ export interface BookStageCanvasProps {
   onDragEnd?: (info?: DragEndReleaseInfo) => void;
   onCanvasClick?: () => void;
   onGestureStart?: (jointId: JointId, mode: 'ik' | 'fk') => void;
+  onConfirmPointer?: (point: Point2D, command: boolean) => boolean;
   onHoverWorld?: (point: Point2D | null) => void;
   onPinJoint?: (jointId: JointId) => void;
   onOrbSegment?: (shotId: number, from: Point2D, to: Point2D) => void;
@@ -262,6 +272,7 @@ export interface BookStageCanvasProps {
   dualLaserVisual?: DualLaserVisualState | null;
   suppressHeavyFilter?: boolean;
   transitionTelemetry?: ProjectionTelemetry | null;
+  legacyModel?: boolean;
   showCanvasGuides?: boolean;
   onHoverJoint?: (id: JointId | null) => void;
   onColorActivationChange?: (level: number) => void;
@@ -329,6 +340,8 @@ type ActiveDragState =
   | {
       type: 'pressure_plate';
       startArmature: ArmatureState;
+      startGroundY: number;
+      startPlateY: number | undefined;
       offsetY: number;
     }
   | {
@@ -437,6 +450,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   inkBullets,
   onInkBulletsChange,
   pencilStrokes = [],
+  onPencilLiftChange,
   onPencilStrokesChange,
   zoom,
   pan,
@@ -454,8 +468,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   onCancelPoseTransition,
   onCommitPoseHistory,
   rigSystems,
+  snapbackEnabled = true,
   showDorsalSpines = false,
-  onUpdateRigSystems,
+  onStartPressurePlate,
+  onCommitPressurePlate,
   worldOverlay,
   planquetteReachActive = false,
   forceStageLightsUp = false,
@@ -468,6 +484,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   onDragEnd,
   onCanvasClick,
   onGestureStart,
+  onConfirmPointer,
   onHoverWorld,
   onPinJoint,
   onOrbSegment,
@@ -481,6 +498,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   dualLaserVisual = null,
   suppressHeavyFilter = false,
   transitionTelemetry = null,
+  legacyModel = true,
   showCanvasGuides = true,
   onHoverJoint,
   onColorActivationChange,
@@ -518,6 +536,29 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const onPencilStrokesChangeRef = useRef(onPencilStrokesChange);
   onPencilStrokesChangeRef.current = onPencilStrokesChange;
   const activePencilStrokeIdRef = useRef<string | null>(null);
+  const pencilLiftedRef = useRef(false);
+  const [pencilLifted, setPencilLifted] = useState(false);
+  const updatePencilLift = useCallback((shift: boolean) => {
+    const lifted = pencilModeRef.current && shift;
+    if (lifted === pencilLiftedRef.current) return;
+    pencilLiftedRef.current = lifted;
+    activePencilStrokeIdRef.current = null;
+    setPencilLifted(lifted);
+    onPencilLiftChange?.(lifted);
+  }, [onPencilLiftChange]);
+
+  useEffect(() => {
+    activePencilStrokeIdRef.current = null;
+    updatePencilLift(pencilMode && shiftPressedRef.current);
+  }, [pencilMode, updatePencilLift]);
+
+  const writePencilPoint = useCallback((side: PencilSide, point: Point2D) => {
+    const write = onPencilStrokesChangeRef.current;
+    if (!pencilModeRef.current || pencilLiftedRef.current || !write) return;
+    const id = activePencilStrokeIdRef.current ?? crypto.randomUUID();
+    activePencilStrokeIdRef.current = id;
+    write(strokes => appendPencilPoint(strokes, id, side, point));
+  }, []);
   const [hoveredStageJointId, setHoveredStageJointId] = useState<JointId | null>(null);
   const dragSessionRef = useRef<{
     startArmature: ArmatureState;
@@ -538,6 +579,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const shiftPressedRef = useRef(false);
+  const [shiftPressed, setShiftPressed] = useState(false);
+  const snapbackEnabledRef = useRef(snapbackEnabled);
+  snapbackEnabledRef.current = snapbackEnabled;
   const spacePressedRef = useRef(false);
 
   const pendingUpdateRef = useRef<{
@@ -558,6 +602,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const faceplateEaseLastMsRef = useRef<number | null>(null);
   const spotlightPhaseFrameRef = useRef<number | null>(null);
   const limbPickup = useRef<{ bends?: ReturnType<typeof captureLimbBends>; stance?: GroundContactPin }>({});
+  const touches = useRef(new Map<number, Point2D>());
+  const touchCamera = useRef<{ distance: number; zoom: number; anchor: Point2D; left: number; top: number } | null>(null);
+  const touchNavigation = useRef(false);
   const activePointer = useRef<number | null>(null);
   const runtimeCallbacks = useRef({ onGestureStart, onHoverWorld, onPinJoint, onOrbSegment, confirmationActive });
   runtimeCallbacks.current = { onGestureStart, onHoverWorld, onPinJoint, onOrbSegment, confirmationActive };
@@ -663,10 +710,16 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   useEffect(() => {
     const onKeyChange = (e: KeyboardEvent) => {
       shiftPressedRef.current = e.shiftKey;
-
+      setShiftPressed(e.shiftKey);
+      updatePencilLift(e.shiftKey);
     };
     const onBlur = () => {
+      touches.current.clear();
+      touchCamera.current = null;
+      touchNavigation.current = false;
       shiftPressedRef.current = false;
+      setShiftPressed(false);
+      updatePencilLift(false);
     };
     window.addEventListener('keydown', onKeyChange);
     window.addEventListener('keyup', onKeyChange);
@@ -713,7 +766,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       }
       pendingPointerMoveRef.current = null;
     };
-  }, []);
+  }, [updatePencilLift]);
 
   const cancelHandInertia = useCallback(() => {
     if (handInertiaRafRef.current !== null) {
@@ -916,6 +969,45 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const originOffset = useMemo(() => ({ x: PAPER_WIDTH / 2, y: PAPER_HEIGHT / 2 }), []);
   const figureBounds = useMemo(() => getFigureBounds(computedJoints), [computedJoints]);
 
+  useEffect(() => {
+    if (isPoseTransitioning) return;
+    const curDrag = dragRef.current;
+    if (
+      curDrag &&
+      ((curDrag.type === 'fk_rotate' &&
+        (curDrag.targetJointId === 'footR' || curDrag.targetJointId === 'footL')) ||
+        (curDrag.type === 'ik' &&
+          (curDrag.jointId === 'toeR' || curDrag.jointId === 'toeL')))
+    ) {
+      return;
+    }
+    const cur = armatureRef.current;
+    const bypassLimits = !rigSystems.softLimits;
+    const next = applyUngroundedFootOrientation(cur, originOffset, {
+      sides: ['R', 'L'],
+      snapbackEnabled,
+      shiftHeld: shiftPressed,
+      groundY: rigSystems.floorSnap
+        ? rigSystems.pressurePlateY ?? rigSystems.groundY
+        : undefined,
+      constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+    });
+    if (next !== cur) {
+      armatureRef.current = next;
+      onUpdateArmature(next);
+    }
+  }, [
+    isPoseTransitioning,
+    onUpdateArmature,
+    originOffset,
+    rigSystems.floorSnap,
+    rigSystems.groundY,
+    rigSystems.pressurePlateY,
+    rigSystems.softLimits,
+    shiftPressed,
+    snapbackEnabled,
+  ]);
+
   const fireFingerGunShot = useCallback(
     (side: 'R' | 'L', shotArmature: ArmatureState) => {
       const { nextState, didConsume } = consumeInkBullet(inkBulletsRef.current);
@@ -1061,15 +1153,21 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       e.preventDefault();
       const rect = svgRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;
+      const delta = Math.max(-120, Math.min(120, e.deltaY * unit));
+      if (!delta) return;
+      const factor = Math.exp(-delta * (e.ctrlKey ? 0.008 : 0.0025));
       const curZoom = zoomRef.current;
       const curPan = panRef.current;
       const bypassResistance = e.metaKey && e.shiftKey;
       const minZoom = bypassResistance
         ? 0.1
-        : computeSymmetricalFitZoom(viewportSize.width, viewportSize.height);
-      const centerX = viewportSize.width / 2;
-      const centerY = viewportSize.height / 2;
+        : Math.min(
+            0.1,
+            computeSymmetricalFitZoom(viewportSize.width, viewportSize.height)
+          );
+      const centerX = e.ctrlKey ? e.clientX - rect.left : viewportSize.width / 2;
+      const centerY = e.ctrlKey ? e.clientY - rect.top : viewportSize.height / 2;
       const worldX = (centerX - curPan.x) / curZoom;
       const worldY = (centerY - curPan.y) / curZoom;
       const desiredZoom = Math.max(minZoom, Math.min(MAX_ZOOM, curZoom * factor));
@@ -1266,9 +1364,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       setDragState(next);
       if (next && next.type !== 'pan') {
         const jointId: JointId = 'jointId' in next ? next.jointId as JointId
+          : next.type === 'fk_rotate' ? next.targetJointId : next.type === 'leg_fk' ? `femur${next.side}`
           : next.type === 'faceplate_look' ? 'lip' : next.type === 'waist_balance' || next.type === 'hip_toggle' ? 'pelvis'
           : next.type === 'torso_balance' ? 'thorax' : next.type === 'finger_laser' ? next.tipId : 'pelvis';
-        runtimeCallbacks.current.onGestureStart?.(jointId, next.type === 'fk_rotate' || next.type === 'leg_fk' ? 'fk' : 'ik');
+        if (next.type !== 'pressure_plate') runtimeCallbacks.current.onGestureStart?.(jointId, next.type === 'fk_rotate' || next.type === 'leg_fk' ? 'fk' : 'ik');
         onCancelPoseTransition?.();
         resetSimPipeline(armatureRef.current);
         dragSessionRef.current = {
@@ -1317,7 +1416,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       const pivot = computedJointsRef.current[targetJointId];
       const dist = Math.hypot(world.x - pivot.x, world.y - pivot.y);
       const lastCursorDeg =
-        dist >= 4 ? (Math.atan2(world.y - pivot.y, world.x - pivot.x) * 180) / Math.PI : null;
+        dist * zoomRef.current >= 6 ? (Math.atan2(world.y - pivot.y, world.x - pivot.x) * 180) / Math.PI : null;
       const rawAngle = targetJointId === 'pelvis' ? curArmature.rootRotation : runtime.localAngle;
       let fingerGunHammerEligible = false;
       let fingerGunNotchIndex = -1;
@@ -1658,7 +1757,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
   const handlePointerDownStage = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
-      if (e.button !== 1) return;
+      if (e.button !== 1 && e.pointerType !== 'touch') return;
       beginPanDrag(e);
     },
     [beginPanDrag]
@@ -1738,23 +1837,32 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   );
 
   const beginPressurePlateDrag = useCallback(
-    (e: React.PointerEvent<SVGPathElement>) => {
+    (e: React.PointerEvent<SVGLineElement>) => {
+      if (inputBlocked || e.button !== 0 || activePointer.current !== null) return;
       e.stopPropagation();
+      onStartPressurePlate();
       const pressureY = rigSystems.pressurePlateY ?? rigSystems.groundY;
       const world = clientToRigWorld(e.clientX, e.clientY);
       safeSetPointerCapture(e.pointerId);
       setActiveDrag({
         type: 'pressure_plate',
         startArmature: armatureRef.current,
+        startGroundY: pressureY,
+        startPlateY: rigSystems.pressurePlateY,
         offsetY: pressureY - world.y,
       });
     },
-    [clientToRigWorld, rigSystems.groundY, rigSystems.pressurePlateY, safeSetPointerCapture, setActiveDrag]
+    [clientToRigWorld, inputBlocked, onStartPressurePlate, rigSystems.groundY, rigSystems.pressurePlateY, safeSetPointerCapture, setActiveDrag]
   );
 
   const handlePointerDownHipToggle = useCallback(
     (e: React.PointerEvent<SVGElement>) => {
       e.stopPropagation();
+      if (!e.shiftKey && rigSystems.interactionMode !== 'fk') {
+        onSelectJoint('pelvis');
+        beginWaistBalanceDrag(e);
+        return;
+      }
       onSelectJoint('pelvis');
       const curArmature = armatureRef.current;
       if (
@@ -1779,7 +1887,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         offsetY: toggle.pMid.y - world.y,
       });
     },
-    [clientToRigWorld, onSelectJoint, safeSetPointerCapture, setActiveDrag]
+    [beginWaistBalanceDrag, rigSystems.interactionMode, clientToRigWorld, onSelectJoint, safeSetPointerCapture, setActiveDrag]
   );
 
   const handlePointerDownArmSwivel = useCallback(
@@ -1808,7 +1916,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       const interactionMode =
         rigSystems.interactionMode === 'fk'
           ? 'fk'
-          : classifyPoseInteraction(e.shiftKey);
+          : classifyPoseInteraction(e.shiftKey && !(pencilModeRef.current &&
+            (jointId === 'fingerTipR' || jointId === 'fingerTipL')));
       shiftPressedRef.current = e.shiftKey;
       if (jointId === 'lip') {
         beginFaceplateLookDrag(e);
@@ -2235,6 +2344,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       shiftKey?: boolean;
     }) => {
       if (shiftKey !== undefined) {
+        if (shiftKey !== shiftPressedRef.current) {
+          setShiftPressed(shiftKey);
+        }
         shiftPressedRef.current = shiftKey;
       }
       const bypassLimits = !rigSystems.softLimits;
@@ -2258,23 +2370,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           );
           heldOrb.current = { ...heldOrb.current, target: world };
           if (gate.isPinned && gate.pinnedPoint && gate.secondaryCursor) {
-            if (!activePencilStrokeIdRef.current) {
-              activePencilStrokeIdRef.current = `pencil-face-${Date.now()}-${Math.random()
-                .toString(36)
-                .slice(2, 7)}`;
-            }
-            const strokeId = activePencilStrokeIdRef.current;
-            onPencilStrokesChangeRef.current((prev) =>
-              appendPencilPoint(
-                prev,
-                strokeId,
-                'face',
-                gate.secondaryCursor!,
-                undefined,
-                undefined,
-                true
-              )
-            );
+            if (!shiftKey) writePencilPoint('face', gate.secondaryCursor);
             setLoadedHoverBrushVisual({
               pin: gate.pinnedPoint,
               cursor: gate.secondaryCursor,
@@ -2312,16 +2408,17 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           world.y + activeDrag.offsetY,
           originOffset,
           {
-            startGroundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
+            startGroundY: activeDrag.startGroundY,
             solver: rigSystems.solver,
           }
         );
-        onUpdateRigSystems({ pressurePlateY: solution.pressurePlateY });
+        onCommitPressurePlate(solution.armature, solution.pressurePlateY === activeDrag.startGroundY
+          ? activeDrag.startPlateY : solution.pressurePlateY);
         armatureRef.current = solution.armature;
         if (dragSessionRef.current) {
           dragSessionRef.current.endArmature = solution.armature;
         }
-        enqueueUpdate({ ...cursorPatch, armature: solution.armature });
+        enqueueUpdate(cursorPatch);
         return;
       }
 
@@ -2430,25 +2527,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           };
           armatureRef.current = nextArmature;
           setActivePlusWorld(gate.secondaryCursor);
-          if (pencilModeRef.current && onPencilStrokesChangeRef.current) {
-            if (!activePencilStrokeIdRef.current) {
-              activePencilStrokeIdRef.current = `pencil-face-${Date.now()}-${Math.random()
-                .toString(36)
-                .slice(2, 7)}`;
-            }
-            const strokeId = activePencilStrokeIdRef.current;
-            onPencilStrokesChangeRef.current((prev) =>
-              appendPencilPoint(
-                prev,
-                strokeId,
-                'face',
-                gate.secondaryCursor!,
-                undefined,
-                undefined,
-                true
-              )
-            );
-          }
+          if (!shiftKey) writePencilPoint('face', gate.secondaryCursor);
           const nextComp = computeArmature(nextArmature, originOffset);
           const faceplateRadiusPx =
             30 * 0.85 * Math.max(0.5, nextArmature.joints.lip?.scaleWidth ?? 1);
@@ -2769,17 +2848,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         const tipPos = resolvedComputed[activeDrag.tipId];
         const laserLeftHand = hasLaserLeftHand(tipPos, liveCursor, gate.isPinned);
 
-        if (pencilModeRef.current && laserLeftHand && onPencilStrokesChangeRef.current) {
-          if (!activePencilStrokeIdRef.current) {
-            activePencilStrokeIdRef.current = `pencil-${activeDrag.side}-${Date.now()}-${Math.random()
-              .toString(36)
-              .slice(2, 7)}`;
-          }
-          const strokeId = activePencilStrokeIdRef.current;
-          onPencilStrokesChangeRef.current((prev) =>
-            appendPencilPoint(prev, strokeId, activeDrag.side, liveCursor)
-          );
-        }
+        if (laserLeftHand && !shiftKey) writePencilPoint(activeDrag.side, liveCursor);
+        else activePencilStrokeIdRef.current = null;
 
         const nextFingerDrag = {
           ...activeDrag,
@@ -2869,6 +2939,25 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             constrainLimits: bypassLimits ? false : rigSystems.softLimits,
           });
         }
+        if (
+          activeDrag.jointId === 'footR' ||
+          activeDrag.jointId === 'footL' ||
+          activeDrag.jointId === 'shinR' ||
+          activeDrag.jointId === 'shinL' ||
+          activeDrag.jointId === 'femurR' ||
+          activeDrag.jointId === 'femurL'
+        ) {
+          const legSide: 'R' | 'L' = activeDrag.jointId.endsWith('R') ? 'R' : 'L';
+          resolvedArmature = applyUngroundedFootOrientation(resolvedArmature, originOffset, {
+            sides: [legSide],
+            snapbackEnabled: snapbackEnabledRef.current,
+            shiftHeld: Boolean(shiftKey ?? shiftPressedRef.current),
+            groundY: rigSystems.floorSnap
+              ? rigSystems.pressurePlateY ?? rigSystems.groundY
+              : undefined,
+            constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+          });
+        }
         if (dragSessionRef.current) {
           dragSessionRef.current.endArmature = resolvedArmature;
         }
@@ -2907,7 +2996,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       if (activeDrag.type === 'fk_rotate') {
         const { targetJointId, pivotX, pivotY, lastCursorDeg, rawAngle } = activeDrag;
         const distFromPivot = Math.hypot(world.x - pivotX, world.y - pivotY);
-        if (distFromPivot < 4) {
+        if (distFromPivot * zoomRef.current < 6) {
+          if (lastCursorDeg !== null) dragRef.current = { ...activeDrag, lastCursorDeg: null };
           enqueueUpdate(cursorPatch);
           return;
         }
@@ -2986,12 +3076,13 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         const isFingerJoint = targetJointId === 'fingerR' || targetJointId === 'fingerL';
         const isDigitRotation = isThumbJoint || isFingerJoint;
 
+        const isHammer = fingerGunsModeRef.current && isThumbJoint && activeDrag.fingerGunHammerEligible;
         let resolvedDigitTargetAngle = nextLocalAngle;
         let nextNotchIndex = activeDrag.fingerGunNotchIndex ?? -1;
         if (
           fingerGunsModeRef.current &&
           isThumbJoint &&
-          activeDrag.fingerGunHammerEligible
+          (!activeDrag.didMoveDuringDrag || activeDrag.fingerGunHammerEligible)
         ) {
           const side: 'R' | 'L' = targetJointId === 'thumbR' ? 'R' : 'L';
           const fingerId: 'fingerR' | 'fingerL' = side === 'R' ? 'fingerR' : 'fingerL';
@@ -3007,7 +3098,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           if (hammer.notchIndex !== nextNotchIndex && hammer.inHammerZone) {
             const clickDirection = hammer.notchIndex > nextNotchIndex ? 1 : -1;
             const kickSign = side === 'R' ? -clickDirection : clickDirection;
-            triggerHandInertiaImpulse(side, kickSign * 1.65);
+            const latched = hammer.notchIndex === REVOLVER_HAMMER_NOTCHES_DEG.length - 1;
+            triggerHandInertiaImpulse(side, kickSign * (latched ? 3.1 : 1.65));
           }
           nextNotchIndex = hammer.notchIndex;
         }
@@ -3032,7 +3124,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   ? nextLocalAngle
                   : clampPelvisRotationAboveHips(curArmature, nextLocalAngle),
               }
-            : isDigitRotation
+            : isDigitRotation && !isHammer
             ? applyDigitSeparationCoupling(curArmature, targetJointId, resolvedDigitTargetAngle, {
                 bypassLimits: Boolean(curArmature.continuousSpin || bypassLimits),
               })
@@ -3042,22 +3134,13 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   ...curArmature.joints,
                   [targetJointId]: {
                     ...runtime,
-                    localAngle: nextLocalAngle,
+                    localAngle: resolvedDigitTargetAngle,
                   },
                 },
               };
 
-        if (
-          isDigitRotation &&
-          !(fingerGunsModeRef.current && isThumbJoint && activeDrag.fingerGunHammerEligible) &&
-          dragRef.current?.type === 'fk_rotate'
-        ) {
-          dragRef.current = {
-            ...dragRef.current,
-            rawAngle: nextArmature.joints[targetJointId].localAngle,
-          };
-        }
-
+        // Accumulate the unrounded bearing separately so small pointer steps
+        // survive the pose's angular precision and remain responsive at low speed.
         if (!isDigitRotation && (targetJointId === 'hipR' || targetJointId === 'hipL')) {
           nextArmature = solveGroundedLoinAdjustment(curArmature, nextArmature, originOffset, {
             groundY: rigSystems.pressurePlateY ?? rigSystems.groundY,
@@ -3069,6 +3152,24 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           nextArmature = solveChainedPinConstraints(nextArmature, originOffset, {
             excludedIds: [targetJointId],
             solver: rigSystems.solver,
+            constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+          });
+        }
+
+        if (
+          targetJointId === 'femurR' ||
+          targetJointId === 'femurL' ||
+          targetJointId === 'shinR' ||
+          targetJointId === 'shinL'
+        ) {
+          const legSide: 'R' | 'L' = targetJointId.endsWith('R') ? 'R' : 'L';
+          nextArmature = applyUngroundedFootOrientation(nextArmature, originOffset, {
+            sides: [legSide],
+            snapbackEnabled: snapbackEnabledRef.current,
+            shiftHeld: Boolean(shiftKey ?? shiftPressedRef.current),
+            groundY: rigSystems.floorSnap
+              ? rigSystems.pressurePlateY ?? rigSystems.groundY
+              : undefined,
             constrainLimits: bypassLimits ? false : rigSystems.softLimits,
           });
         }
@@ -3122,13 +3223,25 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           lastCursorDeg: currDeg,
           rawFemurAngle: nextFemurAngle,
         };
-        const nextArmature = solveLegDragWithCompensation(
+        const compensatedLeg = solveLegDragWithCompensation(
           startArmature,
           side,
           nextFemurAngle,
           sourceRole,
           { counterbalance: bypassLimits }
         );
+        const nextArmature = applyUngroundedFootOrientation(compensatedLeg, originOffset, {
+          sides: [side],
+          snapbackEnabled: snapbackEnabledRef.current,
+          shiftHeld: Boolean(shiftKey ?? shiftPressedRef.current),
+          groundY: rigSystems.floorSnap
+            ? rigSystems.pressurePlateY ?? rigSystems.groundY
+            : undefined,
+          constrainLimits: bypassLimits ? false : rigSystems.softLimits,
+        });
+        if (dragSessionRef.current) {
+          dragSessionRef.current.endArmature = nextArmature;
+        }
         armatureRef.current = nextArmature;
         projectSimulatedPose(nextArmature, world);
         enqueueUpdate({ ...cursorPatch });
@@ -3140,7 +3253,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       enqueueUpdate,
       onFaceplateDragMove,
       onPlanquetteDragMove,
-      onUpdateRigSystems,
+      onCommitPressurePlate,
       originOffset,
       planquetteReachActive,
       faceplateReachActive,
@@ -3155,16 +3268,20 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
   const queuePointerMove = useCallback(
     (clientX: number, clientY: number, shiftKey?: boolean) => {
+      if (shiftKey !== undefined) updatePencilLift(shiftKey);
       pendingPointerMoveRef.current = { clientX, clientY, shiftKey };
       if (pointerMoveFrameRef.current !== null) return;
       pointerMoveFrameRef.current = window.requestAnimationFrame(() => {
         pointerMoveFrameRef.current = null;
         const pending = pendingPointerMoveRef.current;
         pendingPointerMoveRef.current = null;
-        if (pending) handlePointerMove(pending);
+        if (!pending) return;
+        runtimeCallbacks.current.onHoverWorld?.(clientToRigWorld(pending.clientX, pending.clientY));
+        handlePointerMove(pending);
+        flushUpdates();
       });
     },
-    [handlePointerMove]
+    [clientToRigWorld, flushUpdates, handlePointerMove, updatePencilLift]
   );
 
   const flushPendingPointerMove = useCallback(() => {
@@ -3188,21 +3305,35 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       minY: -panRef.current.y / zoomRef.current,
       maxY: (viewportSize.height - panRef.current.y) / zoomRef.current,
     };
-    const radius = retain ? 12.75 * Math.max(0.5, armatureRef.current.joints.lip.scaleWidth) : undefined;
-    if (radius !== undefined) {
-      visibleBounds.minX += radius; visibleBounds.maxX -= radius;
-      visibleBounds.minY += radius; visibleBounds.maxY -= radius;
-    }
-    const sample = (p: number) => computeSenseOrbFrame(origin, target, p, chargeIntensity, visibleBounds, radius);
+    const faceplateRadius = 25.5 * Math.max(0.5, armatureRef.current.joints.lip.scaleWidth);
+    const radius = retain ? faceplateRadius * 0.5 : faceplateRadius;
+    visibleBounds.minX += radius; visibleBounds.maxX -= radius;
+    visibleBounds.minY += radius; visibleBounds.maxY -= radius;
+
+    const launchOrigin = retain
+      ? origin
+      : { x: computedJointsRef.current.lip.x, y: computedJointsRef.current.lip.y };
+    const durationMs = retain ? SENSE_ORB_DURATION_MS : FACEPLATE_BOUNCE_DURATION_MS;
+    const sample = (p: number) =>
+      retain
+        ? computeSenseOrbFrame(launchOrigin, target, p, chargeIntensity, visibleBounds, radius)
+        : computeFaceplateBounceFrame(
+            launchOrigin,
+            target,
+            p,
+            chargeIntensity,
+            visibleBounds,
+            { x: computedJointsRef.current.lip.x, y: computedJointsRef.current.lip.y }
+          );
     const shotId = ++shotSequence.current;
-    let previousHead = origin;
+    let previousHead = launchOrigin;
     const startMs = performance.now();
     setFireballVisual(
       sample(0.01)
     );
     let lastFrame = 0;
     const tickFireball = (now: number) => {
-      const p = Math.min(1, (now - startMs) / SENSE_ORB_DURATION_MS);
+      const p = Math.min(1, (now - startMs) / durationMs);
       if (p >= 1) {
         fireballFrameRef.current = null;
         setFireballVisual(retain ? sample(1) : null);
@@ -3227,6 +3358,10 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       if (e.pointerId !== activePointer.current) return;
       activePointer.current = null;
       const cancelled = ['pointercancel', 'lostpointercapture', 'blur'].includes(e.type);
+      if (cancelled) {
+        pendingPointerMoveRef.current = null;
+        updatePencilLift(false);
+      }
       flushPendingPointerMove();
       if (faceplateEaseFrameRef.current !== null) {
         window.cancelAnimationFrame(faceplateEaseFrameRef.current);
@@ -3241,6 +3376,15 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         svgRef.current.releasePointerCapture(e.pointerId);
       }
       const activeDrag = dragRef.current;
+      if (activeDrag?.type === 'pressure_plate') {
+        if (cancelled && armatureRef.current !== activeDrag.startArmature) {
+          armatureRef.current = activeDrag.startArmature;
+          onCommitPressurePlate(activeDrag.startArmature, activeDrag.startPlateY);
+        }
+        flushUpdates();
+        setActiveDrag(null);
+        return;
+      }
       let shotPower = 0;
       let gazePoint: Point2D | undefined;
       let faceplateFireOrigin: Point2D | null = null;
@@ -3300,7 +3444,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           activeDrag.type === 'faceplate_look' ||
           activeDrag.type === 'waist_balance' ||
           activeDrag.type === 'torso_balance' ||
-          activeDrag.type === 'pressure_plate' ||
           activeDrag.type === 'neck_collar_magnet' ||
           activeDrag.type === 'shoulder_swivel_magnet' ||
           activeDrag.type === 'hip_toggle' ||
@@ -3316,7 +3459,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         onFaceplateDragChange?.(false);
         onPlanquetteDragChange?.({ isDragging: false, source: null });
         if (faceplateFireOrigin && faceplateFireTarget) {
-          if (e.shiftKey ?? shiftPressedRef.current) {
+          if (!pencilModeRef.current && !e.altKey && (e.shiftKey ?? shiftPressedRef.current)) {
             gazePoint = launchOrb(faceplateFireOrigin, faceplateFireTarget, shotPower, true);
           } else if (e.metaKey || e.ctrlKey) {
             heldOrb.current = { origin: faceplateFireOrigin, target: faceplateFireTarget, power: shotPower };
@@ -3343,26 +3486,37 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       ) {
         if (
           (activeDrag.targetJointId === 'thumbR' || activeDrag.targetJointId === 'thumbL') &&
-          activeDrag.fingerGunHammerEligible
+          (!activeDrag.didMoveDuringDrag || activeDrag.fingerGunHammerEligible)
         ) {
           const side: 'R' | 'L' = activeDrag.targetJointId === 'thumbR' ? 'R' : 'L';
-          const fingerId: 'fingerR' | 'fingerL' = side === 'R' ? 'fingerR' : 'fingerL';
+          const rapidFire = Boolean(e.shiftKey);
           if (!activeDrag.didMoveDuringDrag) {
             const clickAction = computeNextHammerClickAction({
               side,
               armature: finalReleaseArmature,
+              rapidFire,
             });
-            finalReleaseArmature = applyDigitSeparationCoupling(
-              finalReleaseArmature,
-              activeDrag.targetJointId,
-              clickAction.nextThumbLocalAngle,
-              { bypassLimits: Boolean(finalReleaseArmature.continuousSpin) }
-            );
+            const thumbId = activeDrag.targetJointId;
+            finalReleaseArmature = {
+              ...finalReleaseArmature,
+              joints: {
+                ...finalReleaseArmature.joints,
+                [thumbId]: {
+                  ...finalReleaseArmature.joints[thumbId],
+                  localAngle: clickAction.nextThumbLocalAngle,
+                },
+              },
+            };
             armatureRef.current = finalReleaseArmature;
             onUpdateArmature(finalReleaseArmature);
             if (clickAction.didFireHammer) {
               fireFingerGunShot(side, finalReleaseArmature);
-              preserveHammerPose = false;
+              preserveHammerPose = rapidFire;
+              if (rapidFire) {
+                const chambered = loadSingleInkBullet(inkBulletsRef.current);
+                inkBulletsRef.current = chambered;
+                onInkBulletsChange?.(chambered);
+              }
             } else {
               const chambered = loadSingleInkBullet(inkBulletsRef.current);
               inkBulletsRef.current = chambered;
@@ -3370,28 +3524,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               triggerHandInertiaImpulse(side, clickAction.handImpulseDeg);
               preserveHammerPose = true;
             }
-          } else {
-            const curThumbDeg = finalReleaseArmature.joints[activeDrag.targetJointId]?.localAngle ?? 0;
-            const curFingerDeg = finalReleaseArmature.joints[fingerId]?.localAngle ?? 0;
-            const cockedDeg = getThumbCockedDeg(side, curThumbDeg, curFingerDeg);
-            if (cockedDeg > 4) {
-              const droppedThumbLocal = thumbLocalFromCockedDeg(
-                side,
-                curFingerDeg,
-                -22.5,
-                Boolean(finalReleaseArmature.continuousSpin)
-              );
-              finalReleaseArmature = applyDigitSeparationCoupling(
-                finalReleaseArmature,
-                activeDrag.targetJointId,
-                droppedThumbLocal,
-                { bypassLimits: Boolean(finalReleaseArmature.continuousSpin) }
-              );
-              armatureRef.current = finalReleaseArmature;
-              onUpdateArmature(finalReleaseArmature);
-              fireFingerGunShot(side, finalReleaseArmature);
-              preserveHammerPose = false;
-            }
+          } else if (activeDrag.fingerGunNotchIndex === REVOLVER_HAMMER_NOTCHES_DEG.length - 1) {
+            const chambered = loadSingleInkBullet(inkBulletsRef.current);
+            inkBulletsRef.current = chambered;
+            onInkBulletsChange?.(chambered);
+            preserveHammerPose = true;
           }
         } else if (
           (activeDrag.targetJointId === 'handR' || activeDrag.targetJointId === 'handL') &&
@@ -3442,11 +3579,13 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     },
     [
       launchOrb,
+      updatePencilLift,
       flushPendingPointerMove,
       flushTrailingSimWindow,
       flushUpdates,
       onAnimateArmature,
       onCommitPoseHistory,
+      onCommitPressurePlate,
       onDragEnd,
       onFaceplateDragChange,
       onFaceplateDragMove,
@@ -3573,7 +3712,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   );
 
   const inkRgb = stagePalette.inkRgb;
-  const paperBg = stagePalette.stageBgHex;
+  const paperBg = legacyModel ? stagePalette.stageBgHex : darkMode ? '#17141b' : '#faf8f3';
 
   const eightHeadSpan = canons.eightHeadTotalPx;
   const eightHeadTopY = originOffset.y - eightHeadSpan / 2;
@@ -3584,12 +3723,6 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
   const navelCenter = computedJoints.lumbar ?? originOffset;
   const staticGroundY = rigSystems.groundY;
   const activePressurePlateY = rigSystems.pressurePlateY ?? staticGroundY;
-  const isPointGrounded = (y: number) =>
-    Math.abs(y - activePressurePlateY) <= GROUND_CONTACT_TOLERANCE_PX;
-  const groundedFootCount = [
-    [computedJoints.footR.y, computedJoints.toeR.endY],
-    [computedJoints.footL.y, computedJoints.toeL.endY],
-  ].filter((points) => points.some(isPointGrounded)).length;
   const groundedBodyIds: JointId[] = [
     'pelvis',
     'hipR',
@@ -3637,12 +3770,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     footRWeightPin.weightAbsorption ?? 0,
     footLWeightPin.weightAbsorption ?? 0
   );
-  const pressurePlateSlopePx = (1 - pressureLevel) * 5;
-  const pressurePlateControlY = activePressurePlateY + pressureLevel * 1.25;
-  const pressurePlatePath =
-    `M ${endlessBounds.minX} ${activePressurePlateY + pressurePlateSlopePx} ` +
-    `Q ${(endlessBounds.minX + endlessBounds.maxX) / 2} ${pressurePlateControlY} ` +
-    `${endlessBounds.maxX} ${activePressurePlateY - pressurePlateSlopePx}`;
+  const groundedFootCount = [footRWeightPin, footLWeightPin]
+    .filter(pin => (pin.weightAbsorption ?? 0) > 0).length;
+  const footPenetration = Math.max(0,
+    computedJoints.footR.y - activePressurePlateY,
+    computedJoints.footL.y - activePressurePlateY,
+    computedJoints.toeR.y - activePressurePlateY,
+    computedJoints.toeL.y - activePressurePlateY
+  );
   const isMotionActive =
     isPoseTransitioning ||
     dragState !== null ||
@@ -3659,7 +3794,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     [armature, computedJoints, dragState]
   );
   const activeTelemetry = transitionTelemetry ?? dragProjectionTelemetry;
-  const isCursorHiddenForIK =
+  const isCursorHiddenForIK = legacyModel && (
     dragState?.type === 'faceplate_look' ||
     dragState?.type === 'finger_laser' ||
     (dragState?.type === 'ik' &&
@@ -3670,7 +3805,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         dragState.jointId === 'footR' ||
         dragState.jointId === 'footL' ||
         dragState.jointId === 'toeR' ||
-        dragState.jointId === 'toeL'));
+        dragState.jointId === 'toeL')));
   const isFaceplateActive = dragState?.type === 'faceplate_look';
   const activeLaserSide: 'R' | 'L' | 'both' | null =
     dragState?.type === 'finger_laser'
@@ -3754,6 +3889,27 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     isFaceplateActive && dragState?.type === 'faceplate_look'
       ? dragState.secondaryCursorWorld ?? activePlusWorld ?? dragState.easedCursorWorld
       : lastFaceplateGazeRef.current;
+  const faceplateChargeLock =
+    isFaceplateActive && dragState?.type === 'faceplate_look' && !dragState.suppressShot
+      ? (() => {
+          const dragDist = activeGazeTarget
+            ? Math.hypot(
+                activeGazeTarget.x - dragState.startFaceplate.x,
+                activeGazeTarget.y - dragState.startFaceplate.y
+              )
+            : 0;
+          const distRatio = Math.min(
+            1,
+            dragDist / Math.max(1, dragState.maxSeeingRangePx * 0.72)
+          );
+          return dragState.pinnedBoundaryWorld
+            ? 1
+            : Math.min(
+                1,
+                Math.max(distRatio, spotlightPhaseState.absorbProgress * 0.65 + distRatio * 0.35)
+              );
+        })()
+      : 0;
   const fallbackSpotlightTarget = {
     x: computedJoints.lip.x,
     y: computedJoints.lip.y + Math.max(120, navelCenter.y - computedJoints.lip.y),
@@ -3781,8 +3937,17 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
     spotlightPhaseState.shootProgress,
     faceplateRadiusPx,
     spotlightMaxReachPx,
-    darkMode
+    darkMode,
+    {
+      minX: originOffset.x - canons.vitruvianSquareWidth / 2,
+      maxX: originOffset.x + canons.vitruvianSquareWidth / 2,
+      minY: originOffset.y - canons.vitruvianSquareHeight / 2,
+      maxY: originOffset.y + canons.vitruvianSquareHeight / 2,
+    }
   );
+  const screenDimMix = forceStageLightsUp
+    ? 0
+    : smoothstep01(spotlightPhaseState.shootProgress);
   const faceplateSpotlightTarget =
     spotlightPhaseState.shootProgress > 0.005 ? spotlightBeam.target : navelCenter;
   const activePinVisual =
@@ -3796,6 +3961,15 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       : pencilMode && loadedHoverBrushVisual
       ? loadedHoverBrushVisual
       : null;
+  function endCanvasPointer(event: React.PointerEvent<SVGSVGElement>) {
+    touches.current.delete(event.pointerId);
+    if (touchNavigation.current) {
+      touchCamera.current = null;
+      if (!touches.current.size) touchNavigation.current = false;
+      return;
+    }
+    handlePointerUp(event);
+  }
   const activeBrushLaser = pencilMode && activePinVisual ? activePinVisual : null;
 
   return (
@@ -3834,6 +4008,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       }}
     >
       {/* Procedural Paper / Cover Substrate */}
+      {legacyModel && <>
       <div
         aria-hidden="true"
         data-paper-surface="true"
@@ -3903,6 +4078,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         </div>
       )}
 
+      </>}
       {/* Main Proportional SVG World Plane */}
       <svg
         ref={svgRef}
@@ -3910,13 +4086,73 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         data-drag-type={dragState?.type ?? 'idle'}
         data-drag-pointer={dragState ? activePointer.current : undefined}
         data-drag-target={dragState && ('jointId' in dragState ? dragState.jointId :
-          'tipId' in dragState ? dragState.tipId : dragState.type === 'faceplate_look' ? 'lip' : dragState.type) || undefined}
+          'tipId' in dragState ? dragState.tipId : 'targetJointId' in dragState ? dragState.targetJointId : dragState.type === 'faceplate_look' ? 'lip' : dragState.type) || undefined}
         className="relative w-full h-full block touch-none"
         onContextMenu={(e) => e.preventDefault()}
         onPointerDownCapture={(e) => {
+          if (!inputBlocked && e.pointerType === 'touch' && !(e.target as Element).closest('[data-film-overlay]')) {
+            touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touches.current.size >= 2 || touchNavigation.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              touchNavigation.current = true;
+              if (activePointer.current !== null) {
+                const previous = activePointer.current;
+                handlePointerUp({ pointerId: previous, type: 'pointercancel', metaKey: false, ctrlKey: false });
+                if (touches.current.has(previous)) e.currentTarget.setPointerCapture(previous);
+              }
+              e.currentTarget.setPointerCapture(e.pointerId);
+              if (touches.current.size === 2 && !touchCamera.current) {
+                const [first, second] = [...touches.current.values()];
+                const rect = e.currentTarget.getBoundingClientRect();
+                touchCamera.current = {
+                  distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+                  zoom: zoomRef.current,
+                  anchor: clientToRigWorld((first.x + second.x) / 2, (first.y + second.y) / 2),
+                  left: rect.left, top: rect.top,
+                };
+              }
+              return;
+            }
+          }
+          updatePencilLift(e.shiftKey);
+          if ((e.target as Element).closest('[data-film-overlay]')) return;
           if (activePointer.current !== null) {
             e.stopPropagation();
             return;
+          }
+          if (!inputBlocked && e.button === 0 && onConfirmPointer?.(
+            clientToRigWorld(e.clientX, e.clientY), e.metaKey || e.ctrlKey
+          )) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          if (!inputBlocked && e.button === 0 && !e.metaKey && !e.ctrlKey &&
+              fingerGunsModeRef.current && !runtimeCallbacks.current.confirmationActive &&
+              inkBulletsRef.current.remaining > 0) {
+            const current = armatureRef.current;
+            const side = (['R', 'L'] as const).find(hand =>
+              isThumbHammerCocked(hand, current.joints[`thumb${hand}`].localAngle,
+                current.joints[`finger${hand}`].localAngle));
+            if (side) {
+              e.preventDefault();
+              e.stopPropagation();
+              const id = `thumb${side}` as const;
+              const action = computeNextHammerClickAction({ side, armature: current, rapidFire: e.shiftKey });
+              const next = { ...current, joints: { ...current.joints,
+                [id]: { ...current.joints[id], localAngle: action.nextThumbLocalAngle },
+              } };
+              armatureRef.current = next;
+              onUpdateArmature(next);
+              fireFingerGunShot(side, next);
+              if (e.shiftKey) {
+                const chambered = loadSingleInkBullet(inkBulletsRef.current);
+                inkBulletsRef.current = chambered;
+                onInkBulletsChange?.(chambered);
+              }
+              return;
+            }
           }
           if (inputBlocked || (e.button === 0 && e.detail >= 2)) {
             e.preventDefault(); e.stopPropagation(); return;
@@ -3951,8 +4187,27 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         }}
         onPointerDown={handlePointerDownStage}
         onPointerMove={(e) => {
+          if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
+            touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touchNavigation.current) {
+              const start = touchCamera.current;
+              const [first, second] = [...touches.current.values()];
+              if (start && first && second) {
+                const distance = Math.hypot(first.x - second.x, first.y - second.y);
+                const nextZoom = Math.max(0.1, Math.min(MAX_ZOOM, start.zoom * distance / start.distance));
+                const nextPan = {
+                  x: (first.x + second.x) / 2 - start.left - start.anchor.x * nextZoom,
+                  y: (first.y + second.y) / 2 - start.top - start.anchor.y * nextZoom,
+                };
+                zoomRef.current = nextZoom;
+                panRef.current = nextPan;
+                enqueueUpdate({ zoom: nextZoom, pan: nextPan });
+              }
+              return;
+            }
+          }
           if (activePointer.current !== null && activePointer.current !== e.pointerId) return;
-          if (dragRef.current?.type === 'finger_laser') {
+          if (dragRef.current?.type === 'finger_laser' || dragRef.current?.type === 'faceplate_look') {
             const bounds = e.currentTarget.getBoundingClientRect();
             if (e.clientX < bounds.left || e.clientX >= bounds.right ||
                 e.clientY < bounds.top || e.clientY >= bounds.bottom) {
@@ -3960,14 +4215,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               return;
             }
           }
-          runtimeCallbacks.current.onHoverWorld?.(clientToRigWorld(e.clientX, e.clientY));
           markCursorMoving();
           queuePointerMove(e.clientX, e.clientY, e.shiftKey);
         }}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerUp={endCanvasPointer}
+        onPointerCancel={endCanvasPointer}
         onLostPointerCapture={handlePointerUp}
         onPointerLeave={(e) => {
+          if (touchNavigation.current) return;
           // A laser aim is a canvas gesture, not a document-level drag. Once
           // the cursor leaves the stage, release it through the normal recoil
           // path instead of letting pointer capture keep solving off-canvas.
@@ -4124,9 +4379,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             x2={faceplateSpotlightTarget.x}
             y2={faceplateSpotlightTarget.y}
           >
-            <stop offset="0%" stopColor="#9333EA" stopOpacity="0.46" />
-            <stop offset="28%" stopColor="#22C55E" stopOpacity="0.52" />
-            <stop offset="100%" stopColor="#4ADE80" stopOpacity="0.34" />
+            <stop offset="0%" stopColor="#9333EA" stopOpacity="0.24" />
+            <stop offset="28%" stopColor="#22C55E" stopOpacity="0.29" />
+            <stop offset="68%" stopColor="#4ADE80" stopOpacity="0.26" />
+            <stop offset="84%" stopColor="#4ADE80" stopOpacity="0.11" />
+            <stop offset="100%" stopColor="#4ADE80" stopOpacity="0" />
           </linearGradient>
           <radialGradient id="energy-burst-core-grad" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#ECFDF5" stopOpacity="0.98" />
@@ -4140,17 +4397,32 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             <stop offset="80%" stopColor="#059669" stopOpacity="0.2" />
             <stop offset="100%" stopColor="#047857" stopOpacity="0" />
           </radialGradient>
-          <radialGradient id="sense-orb-core-grad" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#DCFCE7" stopOpacity="1" />
-            <stop offset="35%" stopColor="#4ADE80" stopOpacity="0.98" />
-            <stop offset="72%" stopColor="#16A34A" stopOpacity="0.90" />
-            <stop offset="100%" stopColor="#15803D" stopOpacity="0" />
+          <filter id="spotlight-feather" x="-100%" y="-100%" width="300%" height="300%">
+            <feGaussianBlur stdDeviation={spotlightBeam.originRadiusPx * 0.65} />
+          </filter>
+          <filter id="sense-orb-soft-focus" x="-100%" y="-100%" width="300%" height="300%">
+            <feGaussianBlur stdDeviation={6} />
+          </filter>
+          <radialGradient id="sense-orb-core-grad" cx="43%" cy="42%" r="56%">
+            <stop offset="0%" stopColor="#86EFAC" stopOpacity="0.82" />
+            <stop offset="45%" stopColor="#4ADE80" stopOpacity="0.70" />
+            <stop offset="74%" stopColor="#34D399" stopOpacity="0.40" />
+            <stop offset="100%" stopColor="#34D399" stopOpacity="0" />
           </radialGradient>
-          <radialGradient id="sense-orb-halo-grad" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#4ADE80" stopOpacity="0.86" />
-            <stop offset="45%" stopColor="#16A34A" stopOpacity="0.58" />
-            <stop offset="80%" stopColor="#15803D" stopOpacity="0.24" />
-            <stop offset="100%" stopColor="#14532D" stopOpacity="0" />
+          <radialGradient id="sense-orb-ink-dot">
+            <stop offset="0%" stopColor="#30113F" stopOpacity="0.85" />
+            <stop offset="35%" stopColor="#3F2054" stopOpacity="0.58" />
+            <stop offset="100%" stopColor="#3F2054" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="sense-orb-gleam" cx="36%" cy="27%" r="39%">
+            <stop offset="0%" stopColor="#ECFDF5" stopOpacity="0.8" />
+            <stop offset="36%" stopColor="#BBF7D0" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#BBF7D0" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="sense-orb-halo-grad">
+            <stop offset="0%" stopColor="#4ADE80" stopOpacity="0.46" />
+            <stop offset="55%" stopColor="#4ADE80" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#4ADE80" stopOpacity="0" />
           </radialGradient>
           <radialGradient id="finger-laser-dot-grad" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
@@ -4162,7 +4434,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
           {/* Endless proportional light ink grid layers */}
-          {grid.showSubpyxl && (
+          {legacyModel && grid.showSubpyxl && (
             <rect
               x={endlessBounds.minX}
               y={endlessBounds.minY}
@@ -4173,7 +4445,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               pointerEvents="none"
             />
           )}
-          {grid.showPyxl && (
+          {legacyModel && grid.showPyxl && (
             <rect
               x={endlessBounds.minX}
               y={endlessBounds.minY}
@@ -4183,7 +4455,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               pointerEvents="none"
             />
           )}
-          {grid.showMegapyxl && (
+          {legacyModel && grid.showMegapyxl && (
             <rect
               x={endlessBounds.minX}
               y={endlessBounds.minY}
@@ -4226,7 +4498,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           </g>
 
           {/* Backlit Cover Paper: Navel-Centered Halo (absorbs cleanly into faceplate radius) + Outer Dim */}
-          {isCover && (
+          {legacyModel && isCover && (
             <>
               <g
                 data-navel-halo="true"
@@ -4272,7 +4544,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           )}
 
           {/* Proportional Working Square */}
-          {grid.showWorkingSquare && (
+          {legacyModel && grid.showWorkingSquare && (
             <g pointerEvents="none">
               <rect
                 x={wsX}
@@ -4308,7 +4580,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           )}
 
           {/* Vitruvian Classical Circle & Square Overlay */}
-          {grid.showVitruvianGuide && (
+          {legacyModel && grid.showVitruvianGuide && (
             <g pointerEvents="none">
               <rect
                 x={originOffset.x - canons.vitruvianSquareWidth / 2}
@@ -4334,7 +4606,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
           )}
 
           {/* 8-Head Horizontal Proportional Ruled Bands */}
-          {grid.showEightHeadGuide && (
+          {legacyModel && grid.showEightHeadGuide && (
             <g pointerEvents="none">
               {EIGHT_HEAD_INDICES.map((idx) => {
                 const y = eightHeadTopY + idx * canons.headUnitPx;
@@ -4357,30 +4629,21 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             </g>
           )}
 
-          {/* Static Horizon & Interactive Pressure Plate Ground Line */}
           <line
-            data-ground-reference="true"
             x1={endlessBounds.minX}
-            y1={staticGroundY}
+            y1={activePressurePlateY}
             x2={endlessBounds.maxX}
-            y2={staticGroundY}
-            stroke={stagePalette.groundHex}
-            strokeOpacity={darkMode ? 0.48 : 0.32}
-            strokeWidth={1.1}
-            strokeDasharray="9 6"
-            vectorEffect="non-scaling-stroke"
-            pointerEvents="none"
-          />
-          <path
+            y2={activePressurePlateY}
             data-ground-line="true"
             data-pressure-plate="true"
+            data-ground-y={activePressurePlateY}
             data-pressure-level={pressureLevel.toFixed(2)}
             data-weight-absorption={groundWeightAbsorption.toFixed(2)}
             data-weight-control-r={footRWeightPin.controlJoint}
             data-weight-control-l={footLWeightPin.controlJoint}
             data-grounded-foot-count={groundedFootCount}
             data-grounded-body-contact={groundedBodyContact ? 'true' : 'false'}
-            d={pressurePlatePath}
+            data-foot-penetration={footPenetration}
             fill="none"
             stroke={
               groundedFootCount === 0
@@ -4400,8 +4663,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             onPointerLeave={() => setIsGroundLineHovered(false)}
             onPointerDown={beginPressurePlateDrag}
           >
-            <title>Drag vertically to adjust ground pressure plate</title>
-          </path>
+            <title>{`Drag vertically to adjust ground · Height ${activePressurePlateY.toFixed(1)} · ${groundedFootCount} feet in contact`}</title>
+          </line>
 
           {/* Persistent Pencil Strokes Saved Across Mode & Pose States */}
           {pencilStrokes.length > 0 && (
@@ -4492,10 +4755,12 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
 
           {/* 43-Joint Vitruvian Ink Mannequin */}
           <DigitalMannequin
+            legacyModel={legacyModel}
             armature={armature}
             computedJoints={computedJoints}
             selectedJointId={selectedJointId}
             zoom={zoom}
+            hitRadiusMultiplier={hitRadiusMultiplier}
             darkMode={darkMode}
             greyscaleMode={greyscaleMode}
             pencilMode={pencilMode}
@@ -4531,6 +4796,9 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             faceplateLightProgress={faceplateLightProgress}
             faceplateAbsorbProgress={spotlightPhaseState.absorbProgress}
             faceplateShootProgress={spotlightPhaseState.shootProgress}
+            faceplateProjectile={fireballVisual}
+            faceplateChargeLock={faceplateChargeLock}
+            faceplateScreenDim={screenDimMix}
           />
           {energyBurstVisual?.active && (
             <g
@@ -4540,6 +4808,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               pointerEvents="none"
               style={{ mixBlendMode: darkMode ? 'screen' : 'normal' }}
             >
+{legacyModel ? <>
               <circle
                 r={energyBurstVisual.shockwaveRadiusPx}
                 fill="none"
@@ -4568,14 +4837,104 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   fillOpacity={pt.opacity}
                 />
               ))}
+
+</> : <TracedJointEffect source="5" radius={energyBurstVisual.coreRadiusPx} opacity={energyBurstVisual.coreOpacity} darkMode={darkMode} greyscaleMode={greyscaleMode} />}
             </g>
           )}
-          {spotlightPhaseState.shootProgress > 0.005 && spotlightBeam.pathD && (
+          {faceplateChargeLock > 0.02 && !fireballVisual?.active && (() => {
+            const lockEased = smoothstep01(faceplateChargeLock);
+            const locked = faceplateChargeLock >= 0.85;
+            const aim = activeGazeTarget ?? fallbackSpotlightTarget;
+            const aimDx = aim.x - computedJoints.lip.x;
+            const aimDy = aim.y - computedJoints.lip.y;
+            const aimDist = Math.hypot(aimDx, aimDy);
+            const aimAngleDeg = aimDist > 1e-3 ? (Math.atan2(aimDy, aimDx) * 180) / Math.PI : 0;
+            const ringR = faceplateRadiusPx * (2.2 - 1.02 * lockEased);
+            const spinDeg = aimAngleDeg + (1 - lockEased) * 44;
+            const baseLockColor = locked
+              ? darkMode || greyscaleMode
+                ? '#C084FC'
+                : '#22C55E'
+              : darkMode || greyscaleMode
+              ? '#A855F7'
+              : '#467C59';
+            const lockColor = blendHexColors(baseLockColor, '#FFFFFF', screenDimMix);
+            return (
+              <g
+                data-faceplate-lock-in="true"
+                data-faceplate-locked={locked ? 'true' : 'false'}
+                data-lock-progress={faceplateChargeLock.toFixed(2)}
+                pointerEvents="none"
+              >
+                <g transform={`translate(${computedJoints.lip.x.toFixed(2)}, ${computedJoints.lip.y.toFixed(2)}) rotate(${spinDeg.toFixed(1)})`}>
+                  {[0, 90, 180, 270].map((deg) => {
+                    const a1 = ((deg - 24) * Math.PI) / 180;
+                    const a2 = ((deg + 24) * Math.PI) / 180;
+                    const x1 = Math.cos(a1) * ringR;
+                    const y1 = Math.sin(a1) * ringR;
+                    const x2 = Math.cos(a2) * ringR;
+                    const y2 = Math.sin(a2) * ringR;
+                    const tickX = Math.cos((deg * Math.PI) / 180) * (ringR + 6);
+                    const tickY = Math.sin((deg * Math.PI) / 180) * (ringR + 6);
+                    const innerX = Math.cos((deg * Math.PI) / 180) * (ringR - 3);
+                    const innerY = Math.sin((deg * Math.PI) / 180) * (ringR - 3);
+                    return (
+                      <g key={deg}>
+                        <path
+                          d={`M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${ringR.toFixed(2)} ${ringR.toFixed(2)} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`}
+                          fill="none"
+                          stroke={lockColor}
+                          strokeWidth={locked ? 2.4 : 1.7}
+                          strokeOpacity={0.35 + 0.6 * lockEased}
+                          strokeLinecap="round"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                        <line
+                          x1={innerX.toFixed(2)}
+                          y1={innerY.toFixed(2)}
+                          x2={tickX.toFixed(2)}
+                          y2={tickY.toFixed(2)}
+                          stroke={lockColor}
+                          strokeWidth={locked ? 2 : 1.3}
+                          strokeOpacity={0.35 + 0.65 * lockEased}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </g>
+                    );
+                  })}
+                  <circle
+                    r={(faceplateRadiusPx * (1.06 + 0.14 * (1 - lockEased))).toFixed(2)}
+                    fill="none"
+                    stroke={lockColor}
+                    strokeWidth={locked ? 1.8 : 1.1}
+                    strokeDasharray={locked ? undefined : '4 4'}
+                    strokeOpacity={0.28 + 0.62 * lockEased}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
+                {aimDist > faceplateRadiusPx * 1.1 && (
+                  <line
+                    x1={spotlightOriginOuter.x}
+                    y1={spotlightOriginOuter.y}
+                    x2={aim.x}
+                    y2={aim.y}
+                    stroke={lockColor}
+                    strokeWidth={locked ? 1.8 : 1.2}
+                    strokeDasharray="6 5"
+                    strokeOpacity={0.25 + 0.5 * lockEased}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+              </g>
+            );
+          })()}
+          {legacyModel && spotlightPhaseState.shootProgress > 0.005 && spotlightBeam.pathD && (
             <g data-sense-spotlight-2d="true" pointerEvents="none">
               <path
                 data-faceplate-light-cone="true"
                 d={spotlightBeam.pathD}
                 fill="url(#faceplate-navel-cone)"
+                filter="url(#spotlight-feather)"
                 opacity={smoothstep01(spotlightPhaseState.shootProgress) * 0.92}
               />
               {/* Uncut complementary Origin Circle at outer face point */}
@@ -4586,22 +4945,8 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 r={spotlightBeam.originRadiusPx}
                 fill={spotlightBeam.originComplementaryHex}
                 fillOpacity={smoothstep01(spotlightPhaseState.shootProgress) * 0.62}
-                stroke="#C084FC"
+                stroke={blendHexColors('#C084FC', '#FFFFFF', screenDimMix)}
                 strokeOpacity={smoothstep01(spotlightPhaseState.shootProgress) * 0.92}
-                strokeWidth={2}
-                vectorEffect="non-scaling-stroke"
-              />
-              {/* Uncut emerald Destination Circle at target end */}
-              <circle
-                data-spotlight-destination-circle="true"
-                data-faceplate-beam-pool="true"
-                cx={spotlightBeam.target.x}
-                cy={spotlightBeam.target.y}
-                r={spotlightBeam.destinationRadiusPx}
-                fill="#22C55E"
-                fillOpacity={smoothstep01(spotlightPhaseState.shootProgress) * 0.36}
-                stroke="#4ADE80"
-                strokeOpacity={smoothstep01(spotlightPhaseState.shootProgress) * 0.88}
                 strokeWidth={2}
                 vectorEffect="non-scaling-stroke"
               />
@@ -4616,76 +4961,19 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
               data-orb-y={fireballVisual.head.y.toFixed(1)}
               pointerEvents="none"
             >
-              {fireballVisual.progress < 0.3 && (
-                <circle
-                  data-sense-orb-flash="true"
-                  cx={fireballVisual.origin.x}
-                  cy={fireballVisual.origin.y}
-                  r={22 + (1 - fireballVisual.progress / 0.3) * 18}
-                  fill="#4ADE80"
-                  fillOpacity={(1 - fireballVisual.progress / 0.3) * 0.78}
-                  stroke="#9333EA"
-                  strokeOpacity={(1 - fireballVisual.progress / 0.3) * 0.9}
-                  strokeWidth={2.2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              )}
               {fireballVisual.impactRingOpacity > 0.01 && (
                 <circle
-                  cx={fireballVisual.origin.x}
-                  cy={fireballVisual.origin.y}
+                  data-faceplate-bounce-ring="true"
+                  cx={fireballVisual.target.x}
+                  cy={fireballVisual.target.y}
                   r={fireballVisual.impactRingRadiusPx}
                   fill="none"
-                  stroke="#16A34A"
+                  stroke={darkMode || greyscaleMode ? '#C084FC' : '#22C55E'}
                   strokeOpacity={fireballVisual.impactRingOpacity}
-                  strokeWidth={2.6}
+                  strokeWidth={2}
                   vectorEffect="non-scaling-stroke"
                 />
               )}
-              <line
-                x1={fireballVisual.tail.x}
-                y1={fireballVisual.tail.y}
-                x2={fireballVisual.head.x}
-                y2={fireballVisual.head.y}
-                stroke="#16A34A"
-                strokeOpacity={fireballVisual.opacity * 0.68}
-                strokeWidth={fireballVisual.coreRadiusPx * 1.15}
-                strokeLinecap="round"
-              />
-              <line
-                x1={fireballVisual.tail.x}
-                y1={fireballVisual.tail.y}
-                x2={fireballVisual.head.x}
-                y2={fireballVisual.head.y}
-                stroke="#4ADE80"
-                strokeOpacity={fireballVisual.opacity * 0.92}
-                strokeWidth={fireballVisual.coreRadiusPx * 0.5}
-                strokeLinecap="round"
-              />
-              {fireballVisual.embers.map((ember, idx) => (
-                <circle
-                  key={`fb-ember-${idx}`}
-                  cx={ember.x}
-                  cy={ember.y}
-                  r={ember.radiusPx}
-                  fill="#22C55E"
-                  fillOpacity={ember.opacity}
-                />
-              ))}
-              <circle
-                cx={fireballVisual.head.x}
-                cy={fireballVisual.head.y}
-                r={fireballVisual.haloRadiusPx}
-                fill="url(#sense-orb-halo-grad)"
-                opacity={fireballVisual.opacity}
-              />
-              <circle
-                cx={fireballVisual.head.x}
-                cy={fireballVisual.head.y}
-                r={fireballVisual.coreRadiusPx}
-                fill="url(#sense-orb-core-grad)"
-                opacity={fireballVisual.opacity}
-              />
             </g>
           )}
           {activeLaserBeams.map((beam) => {
@@ -4700,6 +4988,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 data-finger-laser="true"
                 data-finger-laser-side={beam.side}
                 data-pencil-beam={isPencilBeam ? 'true' : 'false'}
+                opacity={isPencilBeam && pencilLifted ? 0.33 : 1}
                 data-pencil-stops={isPencilBeam ? pencilStops.join(',') : undefined}
                 pointerEvents="none"
               >
@@ -4773,6 +5062,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                   transform={`translate(${beam.end.x.toFixed(2)}, ${beam.end.y.toFixed(2)}) scale(${1 / Math.max(0.65, zoom)})`}
                   opacity={beam.dotOpacity}
                 >
+{legacyModel ? <>
                   <circle
                     r={9.5}
                     fill={isPencilBeam ? pencilStops[0] : 'url(#finger-laser-dot-grad)'}
@@ -4803,12 +5093,14 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                       <circle r={0.95} fill="#FFFFFF" />
                     </>
                   )}
+
+</> : <TracedJointEffect source="5" radius={3.4} darkMode={darkMode} greyscaleMode={greyscaleMode} />}
                 </g>
               )}
             </g>
           );
         })}
-          {fingerGunsMode &&
+          {legacyModel && fingerGunsMode &&
             (['R', 'L'] as const).map((side) => {
               const thumbId: 'thumbR' | 'thumbL' = side === 'R' ? 'thumbR' : 'thumbL';
               const fingerId: 'fingerR' | 'fingerL' = side === 'R' ? 'fingerR' : 'fingerL';
@@ -4874,6 +5166,12 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             const smokeFade = Math.pow(Math.max(0, 1 - smokeProgress), 1.35);
             const dryFade = Math.max(0, 1 - elapsedMs / GUN_SMOKE_DURATION_MS);
             const angleDeg = (Math.atan2(shot.aimDir.y, shot.aimDir.x) * 180) / Math.PI;
+            if (!legacyModel) return <g key={shot.id} data-finger-gun-shot={shot.side}
+              data-dry-fire={shot.dryFire ? 'true' : 'false'} pointerEvents="none">
+              {!shot.dryFire && <TracedJointEffect x={shot.goldenTarget.x} y={shot.goldenTarget.y}
+                radius={4.5} opacity={smokeFade} darkMode={darkMode} greyscaleMode={greyscaleMode} />}
+            </g>;
+
             return (
               <g
                 key={shot.id}
@@ -4953,7 +5251,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
             );
           })}
           {activeBrushLaser && (
-            <g data-face-brush-laser="true" pointerEvents="none">
+            <g data-face-brush-laser="true" opacity={pencilLifted ? 0.33 : 1} pointerEvents="none">
               <defs>
                 <linearGradient
                   id="face-brush-laser-grad"
@@ -4999,6 +5297,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
               />
+              {legacyModel ? <>
               <circle
                 data-vitruvian-pin-anchor="true"
                 cx={activeBrushLaser.pin.x}
@@ -5024,9 +5323,11 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
                 />
                 <circle r={1.6} fill="#FFFFFF" />
               </g>
+              </> : <TracedJointEffect x={activeBrushLaser.cursor.x} y={activeBrushLaser.cursor.y}
+                radius={4.6 / Math.max(.65,zoom)} darkMode={darkMode} greyscaleMode={greyscaleMode} />}
             </g>
           )}
-          {activePinVisual && !activeBrushLaser && (
+          {legacyModel && activePinVisual && !activeBrushLaser && (
             <g data-calibration-tether="true" pointerEvents="none">
               <line
                 data-calibration-line="true"
@@ -5082,7 +5383,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
       </svg>
 
       {/* Symmetrical Scan-Edge Stage Border */}
-      <ScanBorderLayer
+      {legacyModel && <ScanBorderLayer
         vw={viewportSize.width}
         vh={viewportSize.height}
         substrate={meta.substrate}
@@ -5090,7 +5391,7 @@ export const BookStageCanvas: React.FC<BookStageCanvasProps> = React.memo(({
         greyscaleMode={greyscaleMode}
         canvasFilterCss={stagePalette.canvasFilterCss}
         turnAnim={null}
-      />
+      />}
     </div>
   );
 });

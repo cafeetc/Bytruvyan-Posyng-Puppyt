@@ -1,7 +1,7 @@
 import { ArmatureState, Point2D } from '../types/rig';
 import { applyJointAngleConstraint, shortestAngleDelta } from './kinematics';
 
-export const REVOLVER_HAMMER_NOTCHES_DEG = [16, 36, 56, 74] as const;
+export const REVOLVER_HAMMER_NOTCHES_DEG = [16, 32, 46, 60] as const;
 export const DEFAULT_THUMB_LOCAL_DEG: Record<'R' | 'L', number> = {
   R: -22.5,
   L: 22.5,
@@ -166,7 +166,7 @@ export function isThumbHammerCocked(
   thumbLocalDeg: number,
   fingerLocalDeg: number
 ): boolean {
-  return getThumbCockedDeg(side, thumbLocalDeg, fingerLocalDeg) > 4;
+  return getThumbCockedDeg(side, thumbLocalDeg, fingerLocalDeg) >= REVOLVER_HAMMER_NOTCHES_DEG[3] - 0.1;
 }
 
 export function thumbLocalFromCockedDeg(
@@ -214,6 +214,12 @@ export function computeRevolverHammerAngle(options: {
     continuousSpin = true,
   } = options;
   const rawCocked = getThumbCockedDeg(side, rawThumbLocalDeg, fingerLocalDeg);
+  const finalNotch = REVOLVER_HAMMER_NOTCHES_DEG.length - 1;
+  if (previousNotchIndex === finalNotch || rawCocked >= REVOLVER_HAMMER_NOTCHES_DEG[finalNotch]) {
+    const cockedDeg = REVOLVER_HAMMER_NOTCHES_DEG[finalNotch];
+    return { nextThumbLocalAngle: thumbLocalFromCockedDeg(side, fingerLocalDeg, cockedDeg, continuousSpin),
+      cockedDeg, notchIndex: finalNotch, inHammerZone: true };
+  }
 
   if (rawCocked <= 4) {
     return {
@@ -226,7 +232,7 @@ export function computeRevolverHammerAngle(options: {
 
   const notches = REVOLVER_HAMMER_NOTCHES_DEG;
   let notchIndex = 0;
-  for (let i = 0; i < notches.length; i += 1) {
+  for (let i = 0; i < finalNotch; i += 1) {
     const enterThreshold =
       i === 0
         ? 4
@@ -262,6 +268,7 @@ export function computeRevolverHammerAngle(options: {
 export function computeNextHammerClickAction(options: {
   side: 'R' | 'L';
   armature: ArmatureState;
+  rapidFire?: boolean;
 }): {
   nextThumbLocalAngle: number;
   targetNotchIndex: number;
@@ -273,25 +280,24 @@ export function computeNextHammerClickAction(options: {
   const fingerId = side === 'R' ? 'fingerR' : 'fingerL';
   const thumbDeg = armature.joints[thumbId]?.localAngle ?? DEFAULT_THUMB_LOCAL_DEG[side];
   const fingerDeg = armature.joints[fingerId]?.localAngle ?? 0;
-  const cocked = getThumbCockedDeg(side, thumbDeg, fingerDeg);
 
   // If hammer is cocked past the finger -> clicking fires/drops the hammer back to uncocked rest!
-  if (cocked > 4) {
+  if (isThumbHammerCocked(side, thumbDeg, fingerDeg)) {
     return {
       nextThumbLocalAngle: thumbLocalFromCockedDeg(
         side,
         fingerDeg,
-        -22.5,
+        options.rapidFire ? REVOLVER_HAMMER_NOTCHES_DEG[3] : -22.5,
         armature.continuousSpin
       ),
-      targetNotchIndex: -1,
+      targetNotchIndex: options.rapidFire ? 3 : -1,
       handImpulseDeg: side === 'R' ? 2.8 : -2.8,
       didFireHammer: true,
     };
   }
 
-  // Otherwise thumb is uncocked -> click cocks the revolver hammer back to notch 2 (+56°), ready to shoot.
-  const targetNotch = 2;
+  // A click takes the hammer directly to the final detent.
+  const targetNotch = REVOLVER_HAMMER_NOTCHES_DEG.length - 1;
   return {
     nextThumbLocalAngle: thumbLocalFromCockedDeg(
       side,

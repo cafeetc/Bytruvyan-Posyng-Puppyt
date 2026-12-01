@@ -1,4 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+// Static cutout geometry from the audited Bytruvyus FK HTML, in shared rig rest coordinates.
+import fkCutout from '../data/refinedCutout.json';
+import { settleJointMagnets, type JointMagnetPart, type JointMagnetOffsets } from '../utils/jointMagnet';
+import { resolveBooleanTone } from '../utils/booleanPalette';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLLAR_LINK_SCALE,
   TORSO_HANDLE_CENTER_SVG,
@@ -13,9 +17,11 @@ import {
 } from '../utils/kinematics';
 import {
   FACEPLATE_SPOTLIGHT_REACH_MULTIPLIER,
+  SenseOrbVisualFrame,
   computeFaceOuterPoint,
   computeFaceplateGreenCharge,
   computeFaceplateSpotlightMetrics,
+  computeOrbSmearTransform,
   smoothstep01,
 } from '../utils/introFraming';
 import { HIGH_ENERGY_POSE_THRESHOLD } from '../utils/frameProjection';
@@ -51,6 +57,9 @@ interface DigitalMannequinProps {
   faceplateLightProgress?: number;
   faceplateAbsorbProgress?: number;
   faceplateShootProgress?: number;
+  faceplateProjectile?: SenseOrbVisualFrame | null;
+  faceplateChargeLock?: number;
+  faceplateScreenDim?: number;
   onPointerDownJoint: (e: React.PointerEvent<SVGGElement>, jointId: JointId) => void;
   onPointerDownBone: (e: React.PointerEvent<SVGElement>, jointId: JointId) => void;
   onPointerDownHipToggle?: (e: React.PointerEvent<SVGElement>) => void;
@@ -61,6 +70,7 @@ interface DigitalMannequinProps {
   onResetShoulderSwivelMagnet?: () => void;
   onPointerDownTorso: (e: React.PointerEvent<SVGGElement>, center: Point2D) => void;
   onHoverJoint?: (id: JointId | null) => void;
+  legacyModel?: boolean;
   hitRadiusMultiplier?: number;
   isLowPerformance?: boolean;
 }
@@ -111,6 +121,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   faceplateLightProgress = 0,
   faceplateAbsorbProgress = 0,
   faceplateShootProgress = 0,
+  faceplateProjectile = null,
+  faceplateChargeLock = 0,
+  faceplateScreenDim,
   onPointerDownJoint,
   onPointerDownBone,
   onPointerDownHipToggle,
@@ -121,6 +134,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   onResetShoulderSwivelMagnet,
   onPointerDownTorso,
   onHoverJoint,
+  legacyModel = true,
   hitRadiusMultiplier = 1,
   isLowPerformance = false,
 }) => {
@@ -152,7 +166,8 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   );
   const absorbEased = smoothstep01(faceplateAbsorbProgress);
   const shootEased = smoothstep01(faceplateShootProgress);
-  const palette = resolveMannequinPalette({
+  const dimMix = Math.max(0, Math.min(1, faceplateScreenDim ?? shootEased));
+  const legacyPalette = resolveMannequinPalette({
     darkMode,
     greyscaleMode,
     isModelActive: isModelEngaged,
@@ -166,6 +181,21 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
     pencilMode,
     isPoseActive: isPosing || isMotionActive,
   });
+  const tone = (id: string) => resolveBooleanTone(id, { darkMode, greyscaleMode });
+  const palette = legacyModel ? legacyPalette : {
+    ...legacyPalette,
+    jointFillHex: tone('green.joint'), jointRingHex: tone('green.secondary'),
+    jointIKFillHex: tone('purple.primary'), jointIKRingHex: tone('purple.cool'),
+    jointFKFillHex: tone('green.joint'), jointFKRingHex: tone('green.secondary'),
+    jointPinFillHex: tone('yellow.warm'), jointPinRingHex: tone('yellow.green'),
+    jointSwivelAccentHex: tone('green.joint'),
+    activeJointHighlightHex: tone('green.secondary'),
+    backFillHex: tone('green.deep'), thumbBaseHex: tone('purple.medium'),
+    // Ordinary strain stays within the purple family. Red is reserved for emergencies.
+    strainCrimsonHex: tone('purple.cool'),
+    fingertipRCapHex: tone('purple.primary'), fingertipRRingHex: tone('green.secondary'),
+    fingertipLCapHex: tone('green.secondary'), fingertipLRingHex: tone('purple.primary'),
+  };
   const faceplateCharge = computeFaceplateGreenCharge(
     faceplateAbsorbProgress,
     faceplateShootProgress,
@@ -392,6 +422,70 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
     return palette.bodyBaseOutlineHex ? 0.68 : 0;
   };
 
+  const [jointMagnetOffsets, setJointMagnetOffsets] = useState<JointMagnetOffsets>({});
+  const magnetOffsetsRef = useRef<JointMagnetOffsets>({});
+  const magnetParts = useMemo(() => {
+    if (legacyModel || isPosing || isMotionActive) return [];
+    const visible = fkCutout.filter(part => showDorsalSpines || ![6,7,8,14,15].includes(part.sourcePart));
+    const layers = visible.map((part) => {
+      const id = part.id as keyof typeof svgMatrices;
+      const registration = part.registration as [number,number,number,number,number,number];
+      const world = (x: number,y: number) => {
+        const local = applyAffine(registration,x,y);
+        return applyAffine(svgMatrices[id],local.x,local.y);
+      };
+      const markers = part.shapes.filter(shape => shape.attrs['data-asset-joint'] === 'true').map(shape => {
+        const x=Number(shape.attrs['data-center-x']), y=Number(shape.attrs['data-center-y']);
+        const center=world(x,y), radius=Number(shape.attrs['data-joint-radius']);
+        const edgeX=world(x+radius,y), edgeY=world(x,y+radius);
+        return { center, radius: Math.max(Math.hypot(edgeX.x-center.x,edgeX.y-center.y),
+          Math.hypot(edgeY.x-center.x,edgeY.y-center.y)) };
+      });
+      const pivot = computedJoints[id];
+      const nearest = [...markers].sort((a,b) => Math.hypot(a.center.x-pivot.x,a.center.y-pivot.y)
+        - Math.hypot(b.center.x-pivot.x,b.center.y-pivot.y))[0];
+      return { key:`${part.id}-${part.sourcePart}`, id, markers, nearest };
+    });
+    return layers.map(layer => {
+      const primary = layers.find(candidate => candidate.id === layer.id);
+      // Decorative plates follow their anatomical owner without an independent attraction.
+      if (primary && primary !== layer) return { key:layer.key,parentKey:primary.key,
+        center:layer.nearest?.center ?? computedJoints[layer.id],radius:0 };
+      let parentId = computedJoints[layer.id].spec.parentId;
+      let parent: typeof layer | undefined;
+      const visited = new Set<JointId>([layer.id]);
+      while (parentId && !visited.has(parentId)) {
+        visited.add(parentId);
+        parent=layers.find(candidate => candidate.id===parentId);
+        if (parent) break;
+        parentId=computedJoints[parentId].spec.parentId;
+      }
+      const anchor=layer.nearest;
+      const target=anchor && parent ? [...parent.markers].sort((a,b) =>
+        Math.hypot(a.center.x-anchor.center.x,a.center.y-anchor.center.y)
+        - Math.hypot(b.center.x-anchor.center.x,b.center.y-anchor.center.y))[0] : undefined;
+      return { key:layer.key,parentKey:parent?.key,center:anchor?.center ?? computedJoints[layer.id],
+        radius:anchor?.radius ?? 0, parentCenter:target?.center,parentRadius:target?.radius };
+    }) satisfies JointMagnetPart[];
+  }, [computedJoints, svgMatrices, legacyModel, showDorsalSpines, isPosing, isMotionActive]);
+
+  const magnetSignature = JSON.stringify(magnetParts);
+  useEffect(() => {
+    // Pause all attraction during active manipulation or playback. Never write to the rig.
+    if (legacyModel || isPosing || isMotionActive) return;
+    let frame=0, previousTime: number | null=null;
+    const tick=(time: number) => {
+      const before=magnetOffsetsRef.current;
+      const next=settleJointMagnets(magnetParts,before,previousTime === null ? 1/60 : (time-previousTime)/1000);
+      previousTime=time;
+      const changed=Object.entries(next).some(([key,value]) =>
+        Math.abs(value.x-(before[key]?.x ?? 0))>.0001 || Math.abs(value.y-(before[key]?.y ?? 0))>.0001);
+      if (changed) { magnetOffsetsRef.current=next; setJointMagnetOffsets(next); frame=requestAnimationFrame(tick); }
+    };
+    frame=requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [magnetSignature, legacyModel, isPosing, isMotionActive]);
+
   const bindSegment = (jointId: JointId) => ({
     'data-joint-id': jointId,
     strokeOpacity: segStrokeOpacity(jointId),
@@ -410,7 +504,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
   return (
     <g
       data-digital-bones="true"
-      data-model-style="svg-pose-full"
+      data-model-style={legacyModel ? 'svg-pose-full' : 'fk-cutout'}
       data-model-color={palette.bodyStops[1]}
       data-joint-color={palette.jointFillHex}
       data-faceplate-color={palette.faceplateStops[1]}
@@ -423,7 +517,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
       data-selection-glow={greenGlow}
       data-prometheus-wings="removed"
       style={
-        darkMode && !isMotionActive
+        legacyModel && darkMode && !isMotionActive
           ? {
               filter: greyscaleMode
                 ? 'drop-shadow(0 0 1.4px rgba(220, 220, 224, 0.35))'
@@ -563,6 +657,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </radialGradient>
       </defs>
 
+      {legacyModel && <>
       {/* Crisp 2D sense spotlight ring around faceplate — never cut off by filter bbox bounds */}
       <g
         data-faceplate-spotlight="true"
@@ -596,9 +691,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             r={spotlightMetrics.baseRadiusPx}
             fill={palette.faceplateSpotlightFillHex}
             fillOpacity={darkMode ? 0.14 : 0.12}
-            stroke={palette.faceplateSpotlightStrokeHex}
-            strokeOpacity={0.34}
-            strokeWidth={1.25}
+            stroke={blendHexColors(palette.faceplateSpotlightStrokeHex, '#FFFFFF', dimMix)}
+            strokeOpacity={0.34 + 0.56 * dimMix}
+            strokeWidth={1.25 + 0.55 * dimMix}
             vectorEffect="non-scaling-stroke"
           />
         </g>
@@ -651,6 +746,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       )}
 
+      </>}
       {/* Body silhouette with natural ink-on-paper multiply wash & subtle capillary edge feathering (live filter bypassed during active transitions/drags/intro) */}
       <g
         data-ink-bleed-body="true"
@@ -658,10 +754,11 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         data-recoil-frame={recoilFrame > 0 ? String(recoilFrame) : undefined}
         data-is-posing={isPosing ? 'true' : 'false'}
         data-has-fireball={hasFireball ? 'true' : undefined}
-        filter={isMotionActive || suppressHeavyFilter ? undefined : 'url(#bitruvius-ink-bleed)'}
-        opacity={inkOpacity}
-        style={{ mixBlendMode: blendMode }}
+        filter={!legacyModel || isMotionActive || suppressHeavyFilter ? undefined : 'url(#bitruvius-ink-bleed)'}
+        opacity={legacyModel ? inkOpacity : 1}
+        style={legacyModel ? { mixBlendMode: blendMode } : undefined}
       >
+      {legacyModel ? <>
       {/* Pelvis / Waist Core matching body_pose_full_b3b6bf24.svg silhouette */}
       <g
         transform={toMatrixAttr(svgMatrices.pelvis)}
@@ -1452,7 +1549,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
 
       {/* In Front mode the cardboard torso sits above the shoulder, spine, and
           swivel bones. Back mode leaves those bone layers visible. */}
-      {!showDorsalSpines && (
+      {legacyModel && !showDorsalSpines && (
         <g
           transform={toMatrixAttr(svgMatrices.lumbar)}
           fill={bodyFill}
@@ -1468,7 +1565,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         </g>
       )}
 
-      {!showDorsalSpines && (
+      {legacyModel && !showDorsalSpines && (
         <g
           data-front-clavicle-layer="true"
           transform={toMatrixAttr(svgMatrices.thorax)}
@@ -1548,7 +1645,23 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           )}
         </g>
         <g
-          transform={toMatrixAttr(svgMatrices.lip)}
+          data-faceplate-projectile={faceplateProjectile?.active ? 'true' : undefined}
+          transform={
+            faceplateProjectile?.active
+              ? [
+                  computeOrbSmearTransform(faceplateProjectile),
+                  `translate(${(faceplateProjectile.head.x - computedJoints.lip.x).toFixed(2)} ${(faceplateProjectile.head.y - computedJoints.lip.y).toFixed(2)})`,
+                  toMatrixAttr(svgMatrices.lip),
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+              : faceplateChargeLock > 0.01
+              ? (() => {
+                  const lockScale = 1 - 0.09 * smoothstep01(faceplateChargeLock);
+                  return `translate(${computedJoints.lip.x.toFixed(2)} ${computedJoints.lip.y.toFixed(2)}) scale(${lockScale.toFixed(4)}) translate(${(-computedJoints.lip.x).toFixed(2)} ${(-computedJoints.lip.y).toFixed(2)}) ${toMatrixAttr(svgMatrices.lip)}`;
+                })()
+              : toMatrixAttr(svgMatrices.lip)
+          }
           fill={
             hasFireball && !greyscaleMode
               ? 'url(#bitruvius-faceplate-fireball-grad)'
@@ -1558,24 +1671,36 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               ? faceplateCharge.fillHex
               : faceFill
           }
-          stroke={
-            hasFireball && !greyscaleMode
-              ? '#F97316'
-              : greyscaleMode
-              ? palette.faceplateRimHex ?? segStroke('lip')
-              : faceplateCharge.chargeIntensity > 0.005
-              ? faceplateCharge.rimHex
-              : segStroke('lip')
-          }
-          strokeWidth={
-            hasFireball
+          {...(() => {
+            const baseLipStroke =
+              hasFireball && !greyscaleMode
+                ? '#F97316'
+                : greyscaleMode
+                ? palette.faceplateRimHex ?? segStroke('lip')
+                : faceplateCharge.chargeIntensity > 0.005
+                ? faceplateCharge.rimHex
+                : segStroke('lip');
+            const baseLipStrokeWidth = hasFireball
               ? 2.6
               : greyscaleMode
               ? Math.max(segStrokeWidth('lip'), palette.faceplateIsFullSat ? 2.4 : 1.7)
               : faceplateCharge.chargeIntensity > 0.005
               ? Math.max(segStrokeWidth('lip'), 1.5 + faceplateCharge.chargeIntensity * 1.6)
-              : segStrokeWidth('lip')
-          }
+              : segStrokeWidth('lip');
+            const resolvedLipStroke =
+              dimMix > 0.005
+                ? baseLipStroke && baseLipStroke !== 'none'
+                  ? blendHexColors(baseLipStroke, '#FFFFFF', dimMix)
+                  : '#FFFFFF'
+                : baseLipStroke;
+            return {
+              stroke: resolvedLipStroke,
+              strokeWidth:
+                dimMix > 0.005
+                  ? Math.max(baseLipStrokeWidth, 2.2 * dimMix)
+                  : baseLipStrokeWidth,
+            };
+          })()}
           {...bindSegment('lip')}
         >
           {/* Slight complementary back-glow shining through the back of the skull bones */}
@@ -1640,7 +1765,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               cy="540"
               r={16 + faceplateCharge.chargeIntensity * 13.5}
               fill="url(#bitruvius-faceplate-charge-grad)"
-              stroke={faceplateCharge.rimHex}
+              stroke={blendHexColors(faceplateCharge.rimHex, '#FFFFFF', dimMix)}
               strokeWidth={1.3}
               opacity={faceplateCharge.coreGlowOpacity}
               pointerEvents="none"
@@ -1672,7 +1797,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                     y1={innerY.toFixed(2)}
                     x2={outerX.toFixed(2)}
                     y2={outerY.toFixed(2)}
-                    stroke={faceplateCharge.rimHex}
+                    stroke={blendHexColors(faceplateCharge.rimHex, '#FFFFFF', dimMix)}
                     strokeWidth={1.8}
                     strokeOpacity={0.92}
                     vectorEffect="non-scaling-stroke"
@@ -1692,9 +1817,105 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             })()}
         </g>
       </g>
+      </> : fkCutout.map(({ id, shapes, registration, sourcePart }, index) => {
+        const jointId = id as keyof typeof svgMatrices;
+        if (!showDorsalSpines && [6, 7, 8, 14, 15].includes(sourcePart)) return null;
+        const offset = jointMagnetOffsets[`${id}-${sourcePart}`] ?? { x:0,y:0 };
+        const dockedMatrix = [...svgMatrices[jointId]] as [number,number,number,number,number,number];
+        dockedMatrix[4] += offset.x; dockedMatrix[5] += offset.y;
+        const isFlyingFaceplate = id === 'lip' && Boolean(faceplateProjectile?.active);
+        const isChargingFaceplate = id === 'lip' && !isFlyingFaceplate && faceplateChargeLock > 0.01;
+        if (isFlyingFaceplate && faceplateProjectile) {
+          dockedMatrix[4] += faceplateProjectile.head.x - computedJoints.lip.x;
+          dockedMatrix[5] += faceplateProjectile.head.y - computedJoints.lip.y;
+        }
+        const cutoutGroup = (
+          <g key={`${id}-${index}`} transform={toMatrixAttr(dockedMatrix)}
+            data-joint-magnet-x={offset.x.toFixed(3)} data-joint-magnet-y={offset.y.toFixed(3)}
+            data-refined-part={sourcePart}
+            data-quarter={sourcePart === 19 ? 'face' : sourcePart === 2 ? 'navel' : undefined}
+            data-faceplate-projectile={isFlyingFaceplate ? 'true' : undefined}
+            data-faceplate-lock-progress={isChargingFaceplate ? faceplateChargeLock.toFixed(2) : undefined}
+            {...(isFlyingFaceplate ? { pointerEvents: 'none' as const } : bindSegment(jointId))}>
+            <g transform={`matrix(${registration.join(' ')})`}>
+            {shapes.map(({ tag, attrs }, shapeIndex) => {
+              const marker = attrs['data-asset-joint'] === 'true';
+              const local = marker ? applyAffine(
+                registration as [number, number, number, number, number, number],
+                Number(attrs['data-center-x']), Number(attrs['data-center-y'])
+              ) : null;
+              const center = local ? applyAffine(svgMatrices[jointId], local.x, local.y) : null;
+              // Associate authored markers with nearby mechanical pivots without moving either.
+              const closest = center ? jointHandles.reduce((best, handle) =>
+                Math.hypot(handle.x - center.x, handle.y - center.y) <
+                Math.hypot(best.x - center.x, best.y - center.y) ? handle : best
+              ) : null;
+              const owner = center && closest && Math.hypot(closest.x - center.x, closest.y - center.y) <= 24
+                ? closest.id : null;
+              const pinned = owner && (armature.pinnedTargets?.[owner] ||
+                (computedJoints[owner].mode === 'PIN' && !computedJoints[owner].spec.locked));
+              const engaged = owner && (hoveredJointId === owner || (isPosing && selectedJointId === owner));
+              const sourceTone = attrs['data-tone'];
+              const purple = sourceTone.startsWith('purple.'), green = sourceTone.startsWith('green.');
+              // Keep contrasting regions distinct; do not flood a traced Quarter into one solid disc.
+              const feedbackTone = pinned ? (purple ? 'yellow.warm' : green ? 'yellow.green' : sourceTone)
+                : engaged ? (purple ? 'purple.cool' : green ? 'green.secondary' : sourceTone) : sourceTone;
+              const fill = resolveBooleanTone(feedbackTone, { darkMode, greyscaleMode });
+              const isFaceplateLine =
+                id === 'lip' &&
+                (sourceTone === 'purple.deep' || sourceTone === 'purple.medium');
+              const resolvedFill =
+                isFaceplateLine && dimMix > 0.005
+                  ? blendHexColors(fill, '#FFFFFF', dimMix)
+                  : fill;
+              const shape = React.createElement(tag, {
+                ...attrs,
+                fill: resolvedFill,
+                ...(isFaceplateLine && dimMix > 0.005
+                  ? {
+                      stroke: resolvedFill,
+                      strokeWidth: (sourceTone === 'purple.deep' ? 1.8 : 1.3) * dimMix,
+                      vectorEffect: 'non-scaling-stroke' as const,
+                    }
+                  : {}),
+              } as React.SVGProps<SVGElement>);
+              return owner ? <g key={shapeIndex} data-asset-joint-owner={owner}
+                onPointerDown={(event) => { event.stopPropagation(); onPointerDownJoint(event, owner); }}
+                onPointerEnter={(event) => {
+                  event.stopPropagation(); setHoveredJointId(owner); onHoverJoint?.(owner);
+                }}
+                onPointerLeave={() => { setHoveredJointId(null); onHoverJoint?.(null); }}>
+                {shape}
+              </g> : React.cloneElement(shape, { key: shapeIndex });
+            })}
+
+          </g>
+        </g>
+        );
+        if (isFlyingFaceplate && faceplateProjectile) {
+          const smear = computeOrbSmearTransform(faceplateProjectile);
+          return smear ? (
+            <g key={`${id}-${index}-proj`} transform={smear} pointerEvents="none">
+              {cutoutGroup}
+            </g>
+          ) : cutoutGroup;
+        }
+        if (isChargingFaceplate) {
+          const lockScale = 1 - 0.09 * smoothstep01(faceplateChargeLock);
+          return (
+            <g
+              key={`${id}-${index}-lock`}
+              transform={`translate(${computedJoints.lip.x.toFixed(2)} ${computedJoints.lip.y.toFixed(2)}) scale(${lockScale.toFixed(4)}) translate(${(-computedJoints.lip.x).toFixed(2)} ${(-computedJoints.lip.y).toFixed(2)})`}
+            >
+              {cutoutGroup}
+            </g>
+          );
+        }
+        return cutoutGroup;
+      })}
       </g>
 
-      {/* Interactive Translucent Verdigris/Green Joint Dots Centered Squarely Over Each Radius */}
+      {/* Invisible joint hit areas preserve touch targets; authored SVG markers provide FK visuals. */}
       <g data-joint-handles="true">
         {jointHandles.map((handle) => {
           const joint = computedJoints[handle.id];
@@ -1864,6 +2085,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
               }}
             >
               <circle r={6.5 * hitRadiusMultiplier} fill="transparent" />
+              {legacyModel && <>
               {/* Subtle translucent halo on IK/selected/hovered/strained/greyscale joints */}
               {(greyscaleMode ||
                 isSelected ||
@@ -1976,63 +2198,10 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
                   vectorEffect="non-scaling-stroke"
                 />
               )}
+              </>}
             </g>
           );
         })}
-
-        {(() => {
-          const thorax = computedJoints.thorax;
-          const neck = computedJoints.neck;
-          const sep = armature.neckCollarSeparation ?? { x: 0, y: 0 };
-          const sepDist = Math.hypot(sep.x, sep.y);
-          const maxSepPx = Math.max(
-            1e-4,
-            (neck.spec.restTip
-              ? Math.hypot(
-                  neck.spec.restTip[0] - neck.spec.restPivot[0],
-                  neck.spec.restTip[1] - neck.spec.restPivot[1]
-                )
-              : neck.effectiveLengthPx) *
-              0.5 *
-              PUPPYT_TO_EVOLVED_SCALE
-          );
-          const pressure =
-            sepDist > 1e-3 ? Math.max(0, Math.min(1, sepDist / maxSepPx)) : 0;
-          const tensionMix = pressure > 0 ? Math.min(1, Math.pow(pressure, 0.72)) : 0;
-          const x = (thorax.x + neck.x) / 2;
-          const y = (thorax.y + neck.y) / 2;
-          return (
-            <g
-              data-neck-collar-magnet="true"
-              data-neck-collar-pressure={pressure.toFixed(2)}
-              transform={`translate(${x}, ${y}) scale(${1 / zoom})`}
-              onPointerDown={onPointerDownNeckCollarMagnet}
-              onDoubleClick={(event) => {
-                event.stopPropagation();
-                onResetNeckCollarMagnet();
-              }}
-              style={{ cursor: isPanning ? 'grabbing' : 'move' }}
-            >
-              <title>Drag to separate the neck and collar group; double-click to reconnect</title>
-              <circle r={8} fill="transparent" />
-              <circle
-                r={3.5}
-                fill="none"
-                stroke={blendHexColors(greenGlow, strainRed, tensionMix)}
-                strokeOpacity={tensionMix > 0 ? 0.52 + tensionMix * 0.42 : 0.38}
-                strokeWidth={1.15}
-              />
-              <path
-                d="M-1.6,-1.7 V1.7 M1.6,-1.7 V1.7"
-                fill="none"
-                stroke={blendHexColors(greenJoint, strainRed, tensionMix)}
-                strokeOpacity={tensionMix > 0 ? 0.75 + tensionMix * 0.25 : 1}
-                strokeWidth={1.15}
-                strokeLinecap="round"
-              />
-            </g>
-          );
-        })()}
 
         {/* Bottom Shoulder Swivel Magnetic Pressure Engine */}
         {(() => {
@@ -2092,6 +2261,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
           style={{ cursor: isPanning ? 'grabbing' : 'ns-resize' }}
         >
           <circle r={6.5} fill="transparent" />
+          {legacyModel && <>
           <circle
             r={3.9}
             fill="none"
@@ -2104,6 +2274,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             fill={greenJoint}
             fillOpacity={0.76}
           />
+          </>}
         </g>
 
         {/* Per-Arm Axial Reverse Swivel Handles (click to flip 180°, drag to swivel smoothly) */}
@@ -2149,6 +2320,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         >
           <title>Drag to balance the torso with the whole figure</title>
           <circle r={8} fill="transparent" />
+          {legacyModel && <>
           <circle
             r={4.5}
             fill="none"
@@ -2157,8 +2329,9 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             strokeWidth={selectedJointId === 'lumbar' ? 1.35 : 1}
           />
           <circle r={1.7} fill={greenJoint} fillOpacity={0.78} />
+          </>}
         </g>
-        {(() => {
+        {legacyModel && (() => {
           const emissionOrigin = faceplateGazeTarget
             ? computeFaceOuterPoint(computedJoints.lip, faceplateGazeTarget, faceplateRadiusPx)
             : computedJoints.lip;
@@ -2191,7 +2364,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
             </g>
           );
         })()}
-        {!showDorsalSpines && (
+        {legacyModel && !showDorsalSpines && (
           <g data-front-hand-overlay="true" pointerEvents="none">
             {(['R', 'L'] as const).map((side) => {
               const handId: JointId = side === 'R' ? 'handR' : 'handL';
@@ -2241,7 +2414,7 @@ export const DigitalMannequin: React.FC<DigitalMannequinProps> = React.memo(({
         )}
 
         {/* Selective full-saturation fingertip beacons (drawn above front hand overlay) */}
-        <g data-fingertip-highlights="true" pointerEvents="none">
+        <g data-fingertip-highlights="true" pointerEvents="none" display={legacyModel ? undefined : 'none'}>
           {([
             {
               id: 'fingerTipR' as JointId,

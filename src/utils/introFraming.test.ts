@@ -22,6 +22,7 @@ import {
   computeCalibratingHandsPanCamera,
   computeDwellBurnFrame,
   computeFaceOuterPoint,
+  computeFaceplateBounceFrame,
   computeFaceplateGreenCharge,
   computeFaceplateZoomCamera,
   computeHaloAbsorptionState,
@@ -259,6 +260,22 @@ describe('introFraming unbroken greeting, hand calibration, zoom, dual-cursor & 
       }
       assert.equal(frames[14].active, false);
     }
+  });
+
+  it('launches faceplate to the boundary and bounces back to the live socket', () => {
+    const origin = { x: 0, y: 0 };
+    const aim = { x: 80, y: 0 };
+    const bounds = { minX: -100, maxX: 100, minY: -100, maxY: 100 };
+    const returnSocket = { x: 4, y: -2 };
+    const out = computeFaceplateBounceFrame(origin, aim, 0.25, 1, bounds, returnSocket);
+    const bounce = computeFaceplateBounceFrame(origin, aim, 0.46, 1, bounds, returnSocket);
+    const returning = computeFaceplateBounceFrame(origin, aim, 0.75, 1, bounds, returnSocket);
+    const landed = computeFaceplateBounceFrame(origin, aim, 1, 1, bounds, returnSocket);
+    assert.ok(out.active && out.head.x > 0 && out.head.x < 100);
+    assert.ok(Math.abs(bounce.head.x - 100) < 1e-6);
+    assert.ok(returning.active && returning.head.x < 100 && returning.head.x > returnSocket.x);
+    assert.equal(landed.active, false);
+    assert.ok(Math.hypot(landed.head.x - returnSocket.x, landed.head.y - returnSocket.y) < 1e-6);
   });
 });
 

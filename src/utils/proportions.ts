@@ -94,6 +94,8 @@ export function computeSymmetricalCenterPan(
  * Computes an optimal symmetrical zoom that cleanly frames the proportional Working Square
  * inside any viewing window size while preserving generous scan-border margins.
  */
+export const DEFAULT_STAGE_ZOOM = 0.35;
+
 export function computeSymmetricalFitZoom(
   vw: number,
   vh: number,

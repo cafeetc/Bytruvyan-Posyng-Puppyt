@@ -664,7 +664,8 @@ export function computeSpotlightBeamState(
   shootProgress: number,
   faceplateRadiusPx: number,
   maxReachPx: number,
-  darkMode: boolean
+  darkMode: boolean,
+  square?: SenseOrbViewportBounds
 ): SpotlightConeResult {
   const originRadiusPx = Math.max(12, faceplateRadiusPx * 0.62);
   const originComplementaryHex = '#9333EA';
@@ -692,8 +693,13 @@ export function computeSpotlightBeamState(
   const ux = len > 1e-4 ? dx / len : 0;
   const uy = len > 1e-4 ? dy / len : 1;
 
-  // When cursor target is specified, shoot Destination Circle to the cursor distance (clamped softly within maxReach)
-  const desiredReach = Math.max(originRadiusPx * 2.2, Math.min(maxReachPx, len));
+  const insideSquare = square && faceOuterOrigin.x >= square.minX && faceOuterOrigin.x <= square.maxX &&
+    faceOuterOrigin.y >= square.minY && faceOuterOrigin.y <= square.maxY;
+  const squareReach = insideSquare ? Math.min(
+    ux === 0 ? Infinity : ((ux > 0 ? square.maxX : square.minX) - faceOuterOrigin.x) / ux,
+    uy === 0 ? Infinity : ((uy > 0 ? square.maxY : square.minY) - faceOuterOrigin.y) / uy
+  ) : len;
+  const desiredReach = Math.max(originRadiusPx * 2.2, Math.min(maxReachPx, squareReach));
   const reachPx = originRadiusPx * 1.4 + (desiredReach - originRadiusPx * 1.4) * shoot;
   const target: Point2D = {
     x: faceOuterOrigin.x + ux * reachPx,
@@ -704,7 +710,7 @@ export function computeSpotlightBeamState(
   // Spotlight gets tighter the further from the origin the cursor is dragged
   const safeMaxReach = Math.max(originRadiusPx * 2, maxReachPx);
   const reachRatio = Math.min(1, Math.max(0, (reachPx - originRadiusPx * 1.4) / (safeMaxReach - originRadiusPx * 1.4)));
-  const farHalf = Math.max(
+  const farHalf = insideSquare ? originRadiusPx * 2.6 : Math.max(
     originRadiusPx * 0.45,
     originRadiusPx * 1.85 - reachRatio * (originRadiusPx * 1.35)
   );
@@ -1395,6 +1401,125 @@ export function computeSenseOrbFrame(
     impactRingOpacity,
     embers,
   };
+}
+
+export const FACEPLATE_BOUNCE_FRAMES = 16;
+export const FACEPLATE_BOUNCE_DURATION_MS = FACEPLATE_BOUNCE_FRAMES * (1000 / 24);
+
+/**
+ * Fires the faceplate itself as a projectile to the viewport boundary along the aim ray,
+ * then bounces straight back to the live faceplate socket (`returnTarget`).
+ */
+export function computeFaceplateBounceFrame(
+  origin: Point2D,
+  cursorAtRelease: Point2D,
+  progress: number,
+  chargeIntensity = 1,
+  viewportWorldBounds?: SenseOrbViewportBounds,
+  returnTarget: Point2D = origin
+): SenseOrbVisualFrame {
+  const p = Math.max(0, Math.min(1, progress));
+  const dx = cursorAtRelease.x - origin.x;
+  const dy = cursorAtRelease.y - origin.y;
+  const rawDist = Math.hypot(dx, dy);
+  const ux = rawDist > 1e-4 ? dx / rawDist : 0;
+  const uy = rawDist > 1e-4 ? dy / rawDist : 1;
+  const bounds = viewportWorldBounds;
+  const exitDistance = (coordinate: number, direction: number, low: number, high: number) =>
+    direction === 0 ? Infinity : ((direction > 0 ? high : low) - coordinate) / direction;
+  const wallDist = bounds
+    ? Math.max(
+        0,
+        Math.min(
+          exitDistance(origin.x, ux, bounds.minX, bounds.maxX),
+          exitDistance(origin.y, uy, bounds.minY, bounds.maxY)
+        )
+      )
+    : 1400;
+  const power = Math.max(0.25, Math.min(1, chargeIntensity));
+  const bounceDist = wallDist > 160 ? Math.max(240, wallDist) : wallDist;
+  const bouncePoint: Point2D = {
+    x: origin.x + ux * bounceDist,
+    y: origin.y + uy * bounceDist,
+  };
+
+  const split = 0.46;
+  const isReturning = p > split;
+  const outT = Math.min(1, p / split);
+  const returnT = isReturning ? Math.min(1, (p - split) / (1 - split)) : 0;
+
+  // Fast snap outward into the wall, then elastic rebound straight back to the head socket.
+  const outEase = 1 - Math.pow(1 - outT, 2.1);
+  const returnEase = 1 - Math.pow(1 - returnT, 2.2);
+
+  const head: Point2D = isReturning
+    ? {
+        x: bouncePoint.x + (returnTarget.x - bouncePoint.x) * returnEase,
+        y: bouncePoint.y + (returnTarget.y - bouncePoint.y) * returnEase,
+      }
+    : {
+        x: origin.x + (bouncePoint.x - origin.x) * outEase,
+        y: origin.y + (bouncePoint.y - origin.y) * outEase,
+      };
+
+  const tailLag = Math.max(0, p - 0.06);
+  const tailReturning = tailLag > split;
+  const tailOutEase = 1 - Math.pow(1 - Math.min(1, tailLag / split), 2.1);
+  const tailReturnEase = tailReturning
+    ? 1 - Math.pow(1 - Math.min(1, (tailLag - split) / (1 - split)), 2.2)
+    : 0;
+  const tail: Point2D = tailReturning
+    ? {
+        x: bouncePoint.x + (returnTarget.x - bouncePoint.x) * tailReturnEase,
+        y: bouncePoint.y + (returnTarget.y - bouncePoint.y) * tailReturnEase,
+      }
+    : {
+        x: origin.x + (bouncePoint.x - origin.x) * tailOutEase,
+        y: origin.y + (bouncePoint.y - origin.y) * tailOutEase,
+      };
+
+  const vx = isReturning ? returnTarget.x - bouncePoint.x : ux;
+  const vy = isReturning ? returnTarget.y - bouncePoint.y : uy;
+  const angleDeg = (Math.atan2(vy, vx) * 180) / Math.PI;
+  const chargeBoost = 0.95 + power * 0.3;
+  const coreRadiusPx = 25.5 * chargeBoost;
+  const haloRadiusPx = coreRadiusPx * 1.9;
+
+  // Brief impact ring right as the faceplate bounces off the boundary.
+  const impactDelta = p - split;
+  const impactRingOpacity =
+    impactDelta >= 0 && impactDelta < 0.24 ? (1 - impactDelta / 0.24) * 0.85 : 0;
+  const impactRingRadiusPx =
+    impactDelta >= 0 && impactDelta < 0.24 ? 22 + (impactDelta / 0.24) * 76 * chargeBoost : 0;
+
+  return {
+    active: p > 0 && p < 1,
+    progress: p,
+    origin,
+    target: bouncePoint,
+    head,
+    tail,
+    angleDeg,
+    coreRadiusPx,
+    haloRadiusPx,
+    opacity: 1,
+    impactRingRadiusPx,
+    impactRingOpacity,
+    embers: [],
+  };
+}
+
+/** A brief squash at the muzzle, followed by stretch along the shot axis. */
+export function computeOrbSmearTransform({ progress, head, angleDeg }: SenseOrbVisualFrame): string | undefined {
+  if (progress >= 0.96) return undefined;
+  const bounceSquash = Math.exp(-Math.pow((progress - 0.46) / 0.06, 2));
+  const launchSquash = Math.max(0, 1 - progress / 0.08);
+  const flightStretch =
+    Math.sin(Math.PI * Math.min(1, Math.max(0, progress / 0.44))) ** 2 * 0.45 +
+    Math.sin(Math.PI * Math.min(1, Math.max(0, (progress - 0.5) / 0.46))) ** 2 * 0.38;
+  const along = Math.max(0.58, 1 - 0.36 * Math.max(launchSquash, bounceSquash) + flightStretch);
+  const across = 1 / Math.sqrt(along);
+  return `translate(${head.x} ${head.y}) rotate(${angleDeg}) scale(${along} ${across}) rotate(${-angleDeg}) translate(${-head.x} ${-head.y})`;
 }
 
 export const computeSpotlightFireballFrame = computeSenseOrbFrame;

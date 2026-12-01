@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createPoseEngine, DEFAULT_CANVAS_ORIGIN as origin } from '../engine/PoseEngine';
 import {
   applyDigitSeparationCoupling,
+  applyUngroundedFootOrientation,
   captureLimbBends, solveJointIK, computeArmature,
   getGroundContactPin,
   shortestAngleDelta,
@@ -11,6 +12,7 @@ import {
   solveFingerLaserPointIK,
   solvePressurePlateContact,
 } from './kinematics';
+import { DEFAULT_STAGE_ZOOM } from './proportions';
 
 test('faceplate sweeps retain grounded ankles and toe orientation through full charge', () => {
   const engine = createPoseEngine();
@@ -142,6 +144,31 @@ test('shifting ground moves ankle anchors first with level feet, and hands toe c
   assert.ok((loweredPinR.toeWeightAbsorption ?? 0) > 0.5);
 });
 
+test('ground commits publish the contact pose with its height and T-pose preserves the raised ground', () => {
+  const engine = createPoseEngine();
+  const original = engine.getSnapshot();
+  const height = original.constraints.groundY - 40;
+  const snapshots: ReturnType<typeof engine.getSnapshot>[] = [];
+  const unsubscribe = engine.subscribe(snapshot => snapshots.push(snapshot));
+  snapshots.length = 0;
+
+  const raised = engine.setGroundPressurePlate(height);
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].constraints.pressurePlateY, height);
+  assert.ok(Math.abs(snapshots[0].computedJoints.footR.y - height) < 1.5);
+
+  const repeat = solvePressurePlateContact(raised.pose.armature, height, origin, { startGroundY: height });
+  assert.equal(repeat.armature, raised.pose.armature);
+
+  engine.resetToTPose();
+  assert.equal(engine.getConstraints().pressurePlateY, height);
+  assert.ok(Math.abs(engine.getSnapshot().computedJoints.footR.y - height) < 1.5);
+  engine.commitPressurePlate(original.pose.armature, original.constraints.pressurePlateY);
+  assert.equal(engine.getSnapshot().constraints.pressurePlateY, undefined);
+  assert.equal(engine.getArmature(), original.pose.armature);
+  unsubscribe();
+});
+
 test('thumb and finger mutually couple past 90 degrees of separation', () => {
   const base = createPoseEngine().getArmature();
 
@@ -157,3 +184,76 @@ test('thumb and finger mutually couple past 90 degrees of separation', () => {
   assert.ok(sep2 <= 90.01, `Expected <=90° separation when finger drives thumb, got ${sep2}`);
   assert.ok(Math.abs(fingerDriven.joints.thumbR.localAngle - base.joints.thumbR.localAngle) > 35);
 });
+
+test('a small finger drag does not snap an already overextended thumb', () => {
+  const base = createPoseEngine().getArmature();
+  const posed = { ...base, joints: { ...base.joints, thumbR: { ...base.joints.thumbR, localAngle: -173 } } };
+  const next = applyDigitSeparationCoupling(posed, 'fingerR', 1, { bypassLimits: true });
+  assert.equal(next.joints.fingerR.localAngle, 1);
+  assert.ok(Math.abs(shortestAngleDelta(-173, next.joints.thumbR.localAngle)) <= 2);
+});
+
+test('default stage zoom is 35% and ungrounded feet point toward origin or hang gravitationally when shift held or snapback disabled', () => {
+  assert.equal(DEFAULT_STAGE_ZOOM, 0.35);
+
+  const { pose, constraints, computedJoints: rest } = createPoseEngine().getSnapshot();
+
+  // Grounded rest feet stay flat on groundY in both modes
+  const restDefault = applyUngroundedFootOrientation(pose.armature, origin, {
+    snapbackEnabled: true,
+    shiftHeld: false,
+    groundY: constraints.groundY,
+  });
+  const restGravity = applyUngroundedFootOrientation(pose.armature, origin, {
+    snapbackEnabled: false,
+    shiftHeld: true,
+    groundY: constraints.groundY,
+  });
+  assert.equal(restDefault, pose.armature);
+  assert.equal(restGravity, pose.armature);
+
+  // Lift right leg above ground
+  const lifted = solveCompensatedLegIK(pose.armature, 'footR', rest.footR.x - 60, rest.footR.y - 260, origin, {
+    groundY: constraints.groundY,
+  });
+
+  // Default (snapback enabled, Shift not held): lifted right foot points toward origin; grounded left foot stays flat
+  const towardOrigin = applyUngroundedFootOrientation(lifted, origin, {
+    snapbackEnabled: true,
+    shiftHeld: false,
+    groundY: constraints.groundY,
+  });
+  const originComp = computeArmature(towardOrigin, origin);
+  const expectedOriginDeg =
+    (Math.atan2(origin.y - originComp.footR.y, origin.x - originComp.footR.x) * 180) / Math.PI;
+  assert.ok(
+    Math.abs(shortestAngleDelta(originComp.footR.worldAngle, expectedOriginDeg)) < 0.25,
+    `Expected footR to point toward origin (${expectedOriginDeg.toFixed(1)}°), got ${originComp.footR.worldAngle.toFixed(1)}°`
+  );
+  assert.equal(towardOrigin.joints.footL.localAngle, lifted.joints.footL.localAngle);
+
+  // Shift held: ignores origin and hangs gravitationally (+90° down)
+  const shiftGravity = applyUngroundedFootOrientation(lifted, origin, {
+    snapbackEnabled: true,
+    shiftHeld: true,
+    groundY: constraints.groundY,
+  });
+  const shiftComp = computeArmature(shiftGravity, origin);
+  assert.ok(
+    Math.abs(shortestAngleDelta(shiftComp.footR.worldAngle, 90)) < 0.25,
+    `Expected Shift gravity hang (+90°), got ${shiftComp.footR.worldAngle.toFixed(1)}°`
+  );
+
+  // Snapback disabled (without Shift): ignores origin and hangs gravitationally (+90° down)
+  const noSnapGravity = applyUngroundedFootOrientation(lifted, origin, {
+    snapbackEnabled: false,
+    shiftHeld: false,
+    groundY: constraints.groundY,
+  });
+  const noSnapComp = computeArmature(noSnapGravity, origin);
+  assert.ok(
+    Math.abs(shortestAngleDelta(noSnapComp.footR.worldAngle, 90)) < 0.25,
+    `Expected snapback-off gravity hang (+90°), got ${noSnapComp.footR.worldAngle.toFixed(1)}°`
+  );
+});
+
