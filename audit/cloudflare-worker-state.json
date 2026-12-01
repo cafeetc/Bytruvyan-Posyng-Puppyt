@@ -1,0 +1,12 @@
+{
+  "checked_at": "2026-12-01T02:58:45.918413+00:00",
+  "worker": "bytruvyan-posyng-puppyt",
+  "authenticated_connector": true,
+  "has_assets": true,
+  "has_modules": false,
+  "compatibility_date": "2026-11-27",
+  "bindings": [],
+  "observability_enabled": false,
+  "active_version_id": "6bdad393-fd77-416a-87ab-3873c7910425",
+  "deployment_performed_by_this_run": false
+}

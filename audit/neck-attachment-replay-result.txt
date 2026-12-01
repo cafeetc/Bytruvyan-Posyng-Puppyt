@@ -1,0 +1,31 @@
+lumbar {
+  actual: { x: 681.5, y: 900 },
+  expected: { x: 681.5, y: 900 },
+  gap: 0
+}
+swivelR {
+  actual: { x: 681.5, y: 900 },
+  expected: { x: 681.5, y: 900 },
+  gap: 0
+}
+swivelL {
+  actual: { x: 681.5, y: 900 },
+  expected: { x: 681.5, y: 900 },
+  gap: 0
+}
+neck {
+  actual: { x: 681.5, y: 668.8000000000001 },
+  expected: { x: 681.5, y: 668.8000000000001 },
+  gap: 0
+}
+braceR {
+  actual: { x: 681.5, y: 668.8000000000001 },
+  expected: { x: 681.5, y: 668.8000000000001 },
+  gap: 0
+}
+braceL {
+  actual: { x: 681.5, y: 668.8000000000001 },
+  expected: { x: 681.5, y: 668.8000000000001 },
+  gap: 0
+}
+neck gap to thorax 0

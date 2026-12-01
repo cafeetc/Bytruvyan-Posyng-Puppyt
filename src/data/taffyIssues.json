@@ -1,10 +1,72 @@
 {
-  "Non-finite pose": ["POSE_NONFINITE", "kinematics.ts", "Find the first non-finite joint or root component across previous and actual."],
-  "Friction: stalled response": ["IK_STALL", "kinematics.ts", "Compare cursor travel with joint motion and check reach, pin and limit constraints."],
-  "Tension: abrupt joint response": ["IK_JUMP", "kinematics.ts", "Find the largest shortest-angle delta and inspect branch changes."],
-  "Tension: elevated solver pressure": ["CONTACT_PRESSURE", "DigitalMannequin.tsx", "Compare initial and final pressure; inspect the contact and visible silhouette."],
-  "Drag lost before release": ["INPUT_LOST", "BookStageCanvas.tsx", "Inspect hit testing and pointer ownership during the held gesture."],
-  "Drag remained active after release": ["INPUT_RELEASE", "BookStageCanvas.tsx", "Check capture cleanup and distinguish an active drag from a release animation."],
-  "Thumb rotated another joint": ["THUMB_COUPLING", "BookStageCanvas.tsx", "Compare the changed joints with the selected thumb."],
-  "Drag produced no pose change": ["INPUT_NO_RESPONSE", "BookStageCanvas.tsx", "Inspect which handler received the press and whether this target was constrained."]
+  "Non-finite pose": [
+    "POSE_NONFINITE",
+    "kinematics.ts",
+    "Find the first non-finite joint or root component across previous and actual."
+  ],
+  "Friction: stalled response": [
+    "IK_STALL",
+    "kinematics.ts",
+    "Compare cursor travel with joint motion and check reach, pin and limit constraints."
+  ],
+  "Tension: abrupt joint response": [
+    "IK_JUMP",
+    "kinematics.ts",
+    "Find the largest shortest-angle delta and inspect branch changes."
+  ],
+  "Tension: elevated solver pressure": [
+    "CONTACT_PRESSURE",
+    "DigitalMannequin.tsx",
+    "Compare initial and final pressure; inspect the contact and visible silhouette."
+  ],
+  "Drag lost before release": [
+    "INPUT_LOST",
+    "BookStageCanvas.tsx",
+    "Inspect hit testing and pointer ownership during the held gesture."
+  ],
+  "Drag remained active after release": [
+    "INPUT_RELEASE",
+    "BookStageCanvas.tsx",
+    "Check capture cleanup and distinguish an active drag from a release animation."
+  ],
+  "Thumb rotated another joint": [
+    "THUMB_COUPLING",
+    "BookStageCanvas.tsx",
+    "Compare the changed joints with the selected thumb."
+  ],
+  "Drag produced no pose change": [
+    "INPUT_NO_RESPONSE",
+    "BookStageCanvas.tsx",
+    "Inspect which handler received the press and whether this target was constrained."
+  ],
+  "Ground moved during ordinary drag": [
+    "GROUND_UNEXPECTED_MOTION",
+    "BookStageCanvas.tsx",
+    "Compare ground heights and trace pressure plate writes during the gesture."
+  ],
+  "Ground drag produced no live movement": [
+    "GROUND_NO_RESPONSE",
+    "BookStageCanvas.tsx",
+    "Check the ground hit target and the pressure plate hard stop before release."
+  ],
+  "Ground drag failed to restore height": [
+    "GROUND_RESTORE",
+    "BookStageCanvas.tsx",
+    "Check the pressure plate cancellation and pickup height."
+  ],
+  "Root jumped under a stationary cursor": [
+    "ROOT_UNCOMMANDED_STEP",
+    "BookStageCanvas.tsx",
+    "Compare the last committed root positions to the dispatched cursor step and check competing pose writers."
+  ],
+  "Foot passed below the ground": [
+    "GROUND_PENETRATION",
+    "kinematics.ts",
+    "Compare ankle and toe depth against the active ground before and during the gesture."
+  ],
+  "Joint separated from parent": [
+    "JOINT_ATTACHMENT_SEPARATION",
+    "kinematics.ts / attachmentAudit.ts",
+    "Replay start, previous and actual; compare each source pivot transformed by its parent matrix. Check navel, collar hub, neck and legacy separation offsets."
+  ]
 }

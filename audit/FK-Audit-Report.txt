@@ -1,0 +1,146 @@
+FK BASE / BOOLEAN MODEL AUDIT
+Date: November 30, 2026
+
+DELIVERABLE
+Bytruvyus-FK-Bitruvyja-Confirm-Audited.html is a standalone, dependency-free
+browser artifact. Open it directly. The original Downloads HTML and the React
+application were not edited. Existing unrelated workspace changes were preserved.
+
+SOURCE
+/Users/bradleygeiser/Downloads/Bytruvyus-FK-Bitruvyja-Confirm.html
+SHA-256: c459e71c2deec74591bbbc8b8770abec4171c07c86e7cedfd162f0922359e803
+
+FINDINGS AND REPAIRS
+
+High: Detectors mutated Boolean memory and consumed random state while painting.
+Neutral decisions could therefore depend on evaluation/presentation order.
+Detector evaluation now runs explicitly after FK and before painting. Directional
+and hand palettes cache their evaluated output. Rendering reads state without
+committing latches. Neutral defaults are deterministic; ambiguous readings retain
+the previous classification. Version-1 seed fields remain accepted but are unused.
+
+High: The collar's neutral mechanical branch used a possibly random shoulder
+ordering latch. Hinge branch choice now uses captured mechanical inclination,
+with an anatomical side default at exact neutral. Presentation cannot choose the
+mechanical branch.
+
+High: Collar drags used screen-vertical displacement despite specifying a local
+spine frame. Displacement is now projected onto the captured spine axis. The apex
+handoff consumes overshoot continuously at 0.25 degrees per SVG unit. Reversing
+through the boundary restores hinge control and its captured branch. Torso limits
+remain enforced. Dense sweeps verified the existing rigid linkage itself; link
+lengths and original artwork proportions were retained.
+
+High: Rejected transactions restored pose but retained mutated gesture input.
+Rollback now includes accumulated pointer travel, previous bearing, compensation
+capture, selection and handoff state. Browser pointer coordinates are plain x/y
+objects so JSON copying preserves them. End-event failures release gesture state.
+Failed imports restore the complete preceding pose/profile.
+
+Medium: A finger solver could return -130.00000009 degrees, accepted by its own
+numerical tolerance but rejected by JSON validation. Clamp solved finger/thumb
+angles to their mechanical boundaries. This was reproduced by seed 0x5eed's
+first randomized command and is now a regression check.
+
+Medium: Compensation bypassed explicit hard/soft leg limit policies. These
+policies now apply to compensation writes. Native policy retains the existing
+reversible leg-bound expansion; off retains free angular posing. Both are
+intentional FK exceptions rather than physical anatomical simulation.
+
+Medium: Neutral-start leg matching could accumulate when balance was disabled.
+Rebase matching from the captured leg pose each update in that combination.
+Coarse and fine gesture paths now agree across all 128 tested toggle combinations.
+
+Medium: Shoulder/hip spread classifications should retain their sign on mirror,
+whereas horizontal directional readings should invert. Mirror now distinguishes
+these cases and swaps the two passive loin-link detector identities.
+
+Medium: Turn engagement now uses a periodic cosine-derived ease, including the
+captured offset fade, rather than a wrapped absolute-travel ramp. It preserves
+full-turn closure and smooth engagement around revolution boundaries.
+
+Low: The nonzero directional palette forced a minimum tint near exact neutral,
+creating a small artificial color step. Allow natural RGB rounding to grey.
+Correct the stale comments about the grey band and excluded compensation layers.
+Disabled balance no longer displays stale active support telemetry.
+
+BOOLEAN CONTRACT
+
+Layer                 Meaning / rule
+Geometric reading     Signed continuous measurement in the stated reference frame.
+Classification        True for positive, false for negative; hold near a tie.
+Presentation          Purple=true, green=false, grey=neutral geometry; read-only.
+Mechanical branch     Captured linkage branch, independent of detector truth.
+Permissions           Independent allow/deny algebra; any explicit denial wins.
+Inheritance           Missing permission inherits; it is not Boolean false.
+
+Detector              Reference and threshold
+Shoulder/hip kits     Relative bilateral spread in local frame; opposite socket
+                      colors/classifications are complementary. Threshold zero.
+Segment bones        Horizontal component in torso-local axes; legs use pelvis,
+                      neck uses thorax. Positive reading means leftward.
+Spine                Inclination against fixed world vertical, not torso-local.
+Face/chin            Face center relative to chin in head-local axes; left=true.
+Ankle                Shin-to-ankle dot ankle-to-toe; distal=true, proximal=false.
+Hand tension         Finger/thumb opening above 90 degrees=true; equality=false.
+Asset tint           Weighted world lateral displacement and shoulder convergence.
+Loin links           Link direction in pelvis-local axes; passive visual geometry.
+Ground contacts      Within 4 SVG units of fixed ground; no force or pin transfer.
+Facing/order         Shoulder order/lateral direction; 1-degree ambiguity margin.
+Directional latches  Hold within 1e-6 of zero; exact tiny readings normalize to zero.
+
+The legacy positionalPalette helper is unused by the active rig. Its caller-
+specified ambiguity margin remains supported; it no longer consumes randomness.
+A neutral geometric reading can be grey while its retained Boolean is true or
+false. Grey is an uncertainty/transition display, not a third permission value.
+
+EVALUATION AND TRANSACTIONS
+Gesture capture -> primary shoulder/joint drive -> arm compensation -> lower-body
+balance/perspective -> optional neutral-start matching -> facing/FK -> detector
+commit -> face movement tracking -> rendering -> proposal validation/commit.
+Neck/head compensation uses the captured starting angles and posture delta.
+Coupled secondary changes remain subject to permission checks. Runtime validation
+now checks ordinary rigid segment lengths, both collar link lengths, attachments,
+finite transforms, digit opening and the active anchor.
+
+VALIDATION
+The checked-in results.json records the final browser suite: 35 passing checks,
+zero browser page errors. Coverage includes the original core tests, new built-in
+core checks, 1,601 samples per collar side, 2,900 turn samples across five pins,
+neutral/asymmetric poses and both directions through 720 degrees, 128 compensation
+combinations, coarse/fine gesture comparison, explicit hard leg limits, 1,000
+seeded commands with JSON replay, rendering purity, rollback, undo/redo, mirroring,
+invalid JSON structures, native pointer capture, collar handoff/reversal, denied
+pointer recovery, face Shift switching and pointer cancellation.
+
+An actual snapshot taken from the unmodified original HTML was accepted and
+re-exported successfully by the audited file. This is in addition to schema and
+round-trip checks, not a guarantee about every historical external pose file.
+
+Visual inspection in Chrome covered the neutral full-body pose, profile turn,
+and tilted near-crossover collar. Images are saved beside this report. The
+collars remain connected and the original silhouettes remain rigid.
+
+REPRODUCE
+Install Playwright in an environment outside the application if necessary:
+  npm install --prefix /tmp/fk-audit-runtime playwright
+Run from the workspace:
+  node audit/fk-regression.mjs > audit/results.json
+The script uses an installed playwright package or the temporary location above.
+It uses the Chrome channel; FK_BROWSER_CHANNEL can select another installed
+Playwright channel. No application dependencies or package manifests were edited.
+The standalone UI's Boolean controls > Run core checks also runs 16 core checks.
+
+BOUNDARIES
+This is a deterministic FK posing model with explicit compensation, not a physics
+or inverse-kinematics solver. The selected pin is held by rigid translation; the
+other foot may float, penetrate the ground or overlap another limb. Balance does
+not guarantee a physically stable center of mass. Self-collision and dual-foot
+constraints are not modeled. Rigid collar singularities retain their geometric
+sensitivity near the limits; the sweep checks continuity, not constant velocity.
+Hard limits can deliberately prevent full compensation. Pointer cancellation
+keeps the last valid pose and ends the gesture, allowing normal undo.
+Version-1 validation checks structural/mechanical invariants but is not a promise
+that arbitrary imported angles are anatomically plausible. Browser and scripted
+coverage establishes robustness for the tested cases; it cannot prove that every
+possible input sequence is unbreakable.

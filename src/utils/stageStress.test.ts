@@ -142,6 +142,31 @@ test('shifting ground moves ankle anchors first with level feet, and hands toe c
   assert.ok((loweredPinR.toeWeightAbsorption ?? 0) > 0.5);
 });
 
+test('ground commits publish the contact pose with its height and T-pose preserves the raised ground', () => {
+  const engine = createPoseEngine();
+  const original = engine.getSnapshot();
+  const height = original.constraints.groundY - 40;
+  const snapshots: ReturnType<typeof engine.getSnapshot>[] = [];
+  const unsubscribe = engine.subscribe(snapshot => snapshots.push(snapshot));
+  snapshots.length = 0;
+
+  const raised = engine.setGroundPressurePlate(height);
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].constraints.pressurePlateY, height);
+  assert.ok(Math.abs(snapshots[0].computedJoints.footR.y - height) < 1.5);
+
+  const repeat = solvePressurePlateContact(raised.pose.armature, height, origin, { startGroundY: height });
+  assert.equal(repeat.armature, raised.pose.armature);
+
+  engine.resetToTPose();
+  assert.equal(engine.getConstraints().pressurePlateY, height);
+  assert.ok(Math.abs(engine.getSnapshot().computedJoints.footR.y - height) < 1.5);
+  engine.commitPressurePlate(original.pose.armature, original.constraints.pressurePlateY);
+  assert.equal(engine.getSnapshot().constraints.pressurePlateY, undefined);
+  assert.equal(engine.getArmature(), original.pose.armature);
+  unsubscribe();
+});
+
 test('thumb and finger mutually couple past 90 degrees of separation', () => {
   const base = createPoseEngine().getArmature();
 
@@ -156,4 +181,12 @@ test('thumb and finger mutually couple past 90 degrees of separation', () => {
   const sep2 = Math.abs(shortestAngleDelta(fingerDriven.joints.thumbR.localAngle, fingerDriven.joints.fingerR.localAngle));
   assert.ok(sep2 <= 90.01, `Expected <=90° separation when finger drives thumb, got ${sep2}`);
   assert.ok(Math.abs(fingerDriven.joints.thumbR.localAngle - base.joints.thumbR.localAngle) > 35);
+});
+
+test('a small finger drag does not snap an already overextended thumb', () => {
+  const base = createPoseEngine().getArmature();
+  const posed = { ...base, joints: { ...base.joints, thumbR: { ...base.joints.thumbR, localAngle: -173 } } };
+  const next = applyDigitSeparationCoupling(posed, 'fingerR', 1, { bypassLimits: true });
+  assert.equal(next.joints.fingerR.localAngle, 1);
+  assert.ok(Math.abs(shortestAngleDelta(-173, next.joints.thumbR.localAngle)) <= 2);
 });
