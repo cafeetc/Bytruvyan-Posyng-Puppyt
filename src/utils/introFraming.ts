@@ -664,8 +664,7 @@ export function computeSpotlightBeamState(
   shootProgress: number,
   faceplateRadiusPx: number,
   maxReachPx: number,
-  darkMode: boolean,
-  square?: SenseOrbViewportBounds
+  darkMode: boolean
 ): SpotlightConeResult {
   const originRadiusPx = Math.max(12, faceplateRadiusPx * 0.62);
   const originComplementaryHex = '#9333EA';
@@ -693,13 +692,8 @@ export function computeSpotlightBeamState(
   const ux = len > 1e-4 ? dx / len : 0;
   const uy = len > 1e-4 ? dy / len : 1;
 
-  const insideSquare = square && faceOuterOrigin.x >= square.minX && faceOuterOrigin.x <= square.maxX &&
-    faceOuterOrigin.y >= square.minY && faceOuterOrigin.y <= square.maxY;
-  const squareReach = insideSquare ? Math.min(
-    ux === 0 ? Infinity : ((ux > 0 ? square.maxX : square.minX) - faceOuterOrigin.x) / ux,
-    uy === 0 ? Infinity : ((uy > 0 ? square.maxY : square.minY) - faceOuterOrigin.y) / uy
-  ) : len;
-  const desiredReach = Math.max(originRadiusPx * 2.2, Math.min(maxReachPx, squareReach));
+  // When cursor target is specified, shoot Destination Circle to the cursor distance (clamped softly within maxReach)
+  const desiredReach = Math.max(originRadiusPx * 2.2, Math.min(maxReachPx, len));
   const reachPx = originRadiusPx * 1.4 + (desiredReach - originRadiusPx * 1.4) * shoot;
   const target: Point2D = {
     x: faceOuterOrigin.x + ux * reachPx,
@@ -710,7 +704,7 @@ export function computeSpotlightBeamState(
   // Spotlight gets tighter the further from the origin the cursor is dragged
   const safeMaxReach = Math.max(originRadiusPx * 2, maxReachPx);
   const reachRatio = Math.min(1, Math.max(0, (reachPx - originRadiusPx * 1.4) / (safeMaxReach - originRadiusPx * 1.4)));
-  const farHalf = insideSquare ? originRadiusPx * 2.6 : Math.max(
+  const farHalf = Math.max(
     originRadiusPx * 0.45,
     originRadiusPx * 1.85 - reachRatio * (originRadiusPx * 1.35)
   );
@@ -1401,16 +1395,6 @@ export function computeSenseOrbFrame(
     impactRingOpacity,
     embers,
   };
-}
-
-/** A brief squash at the muzzle, followed by stretch along the shot axis. */
-export function computeOrbSmearTransform({ progress, head, angleDeg }: SenseOrbVisualFrame): string | undefined {
-  if (progress >= 0.48) return undefined;
-  const squash = Math.max(0, 1 - progress / 0.10);
-  const stretch = Math.sin(Math.PI * Math.min(1, Math.max(0, (progress - 0.05) / 0.43))) ** 2;
-  const along = 1 - 0.48 * squash + 1.2 * stretch;
-  const across = 1 / Math.sqrt(along);
-  return `translate(${head.x} ${head.y}) rotate(${angleDeg}) scale(${along} ${across}) rotate(${-angleDeg}) translate(${-head.x} ${-head.y})`;
 }
 
 export const computeSpotlightFireballFrame = computeSenseOrbFrame;

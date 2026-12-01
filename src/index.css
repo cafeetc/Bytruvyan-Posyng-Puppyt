@@ -451,7 +451,8 @@
   border-color: rgba(225, 211, 235, 0.45);
 }
 
-.pose-studio[data-true-greyscale="true"] {
+/* Keep the local posing overlays interactive in the AI Studio layout. */
+.pose-studio[data-greyscale-mode="true"] [data-stage-viewport="true"] {
   filter: grayscale(1);
 }
 
@@ -468,17 +469,4 @@
   .pose-first-drag {
     transition: none;
   }
-}
-
-[data-film-intertitle="true"] [data-stage-viewport] {
-  background: #080709 !important;
-}
-
-[data-film-intertitle="true"] [data-paper-surface],
-[data-film-intertitle="true"] [data-stage-dim-backdrop] {
-  visibility: hidden;
-}
-
-[data-film-intertitle="true"] [data-digital-bones] {
-  filter: brightness(0) invert(1);
 }

@@ -1,6 +1,7 @@
-// Start the studio and install the browser with npx playwright install chromium.
+// Run against the local studio with Playwright Core installed in the test environment.
+// POSE_PLAYWRIGHT can point at an external installation to keep the app dependency-free.
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.POSE_PLAYWRIGHT || 'playwright-core');
 
 async function main() {
   const browser = await chromium.launch({
@@ -61,7 +62,7 @@ async function main() {
       await page.mouse.up();
       await idle();
     }
-    for (const id of ['button-toggle-limits', 'button-toggle-spines']) {
+    for (const id of ['button-toggle-floor-snap', 'button-toggle-limits', 'button-toggle-spines']) {
       const button = page.getByTestId(id);
       const value = await button.getAttribute('aria-pressed');
       await button.click();

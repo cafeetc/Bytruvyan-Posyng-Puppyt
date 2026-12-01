@@ -1,6 +1,9 @@
-// Run with node --import tsx scripts/compare-reach.mjs
+// Run with node --import tsx scripts/compare-reach.mjs /path/to/installed/solver
+// Reference checkout: gkjohnson/closed-chain-ik-js at 3e01f7b.
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { PoseEngine } from '../src/engine/PoseEngine.ts';
-import { Joint, Link, Goal, DOF, Solver } from 'closed-chain-ik/src/core/index.js';
+const { Joint, Link, Goal, DOF, Solver } = await import(pathToFileURL(resolve(process.argv[2], 'src/core/index.js')));
 const engine = new PoseEngine();
 const rest = engine.getComputedJoints();
 const ids = ['footR', 'footL', 'handR'];

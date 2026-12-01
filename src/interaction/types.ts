@@ -11,7 +11,7 @@ export type InteractionEvent =
  | { type: 'gesture:start'; id: number; jointId: JointId; mode: 'ik' | 'fk' }
  | { type: 'pose:resolved'; id: number }
  | { type: 'gesture:release'; id: number; cancelled: boolean }
- | { type: 'ok:confirmed'; source: 'swipe' | 'space' | 'click' | 'command' }
+ | { type: 'ok:confirmed'; source: 'swipe' | 'space' }
  | { type: 'pin:changed'; jointId: JointId; pinned: boolean }
  | { type: 'anchor:returned'; jointId: JointId }
  | { type: 'tape:attached'; side: Side }

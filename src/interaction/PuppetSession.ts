@@ -1,7 +1,6 @@
-import { createJumpMotion, sampleJump, type JumpMotion } from './jump';
 import type { PoseEngine } from '../engine/PoseEngine';
 import type { ArmatureState, ComputedJoint, JointId, Point2D, RigSystemsConfig } from '../types/rig';
-import { computeArmature, createPosePreset, hasArmaturePoseDelta, interpolateArmatures, pullFaceplateToward, solveChainedPinConstraints, solveFaceplateLookIK, solveFingerLaserPointIK, solveJointIK, solveWaistBalanceHula } from '../utils/kinematics';
+import { computeArmature, createPosePreset, hasArmaturePoseDelta, pullFaceplateToward, solveChainedPinConstraints, solveFaceplateLookIK, solveFingerLaserPointIK, solveJointIK, solveWaistBalanceHula } from '../utils/kinematics';
 import { circleRectOverlap, distance, isJumpArmed, JUMP_DURATION_MS, JUMP_FRAME_MS, jumpOffset, segmentDistance } from './geometry';
 import type { Gesture, InteractionEvent, JourneyStage, MagneticAnchor, Prop, Release, Side, SpaceAction, Stroke, TapeAttachment } from './types';
 
@@ -13,11 +12,11 @@ export const STAGE_TEXT: Record<JourneyStage, string> = {
   off: '', loading: 'WELCOME.PYRSYN...\nLOADING PUPPYT.PYRSONA...', choice: 'HAVE YOU NO NAME?',
   name: 'WHAT IS YOUR NAME?\nWARNING RESULTS ARE FINAL',
   artifact: 'OMPTYMYZING PYRSYN.NAME\nFOR BEST RESULTS', stomp: 'LET’S VIEW THE EVIDENCE.',
-  gum: 'SILLY PUPPYT. YOU STEPPED IN GUM.\nTHAT’S WHY YOU’RE STUCK TO THE GROUND.\nLET’S VIEW THE EVIDENCE.',
+  gum: 'SILLY PUPPYT. YOU STEPPED IN GUM.\nLET’S VIEW THE EVIDENCE.',
   pose: 'WELCOME BYTRUVYUS\nYOU ARE A PUPPYT.\nSTRIKE A POSE.',
   undo: 'SORRY.PYRSYN\nSYSTEM FORGOT TO TELL YOU ABOUT THE SNAPBACK FEATURE.\nCLICK UNDO TO RETURN TO YOUR PREVIOUS POSE.',
   retain: 'HOLD COMMAND OR DEACTIVATE SNAPBACK TO ACTIVATE WHOLE BODY POSES.',
-  gaze: 'OH LOOK. A PENCYL.\nHOLD OPTION WHEN FIRING TO KEEP YOUR EYES ON IT.',
+  gaze: 'OH LOOK. A PENCYL.\nHOLD SHIFT WHEN FIRING TO KEEP YOUR EYES ON IT.',
   tapes: 'DUAL LASER TAPE AND FIRE YOUR FACE CANNON\nTO DROP THE PENCYL.', drop: 'OH LOOK. A PENCYL.',
   escape: 'OH NO. YOU’RE PINNED.\nHOLD SHIFT TO BREAK FREE.', absorb: 'REACH FOR THE PENCYL.',
   draw: 'DRAW A LINE.', measure: 'NOW MEASURE IT.', hazard: 'WATCH OUT FOR PYXL.ARTIFACTS!',
@@ -29,8 +28,6 @@ export class PuppetSession {
   private listeners = new Set<() => void>();
   private version = 0;
   resetVersion = 0;
-  jumpCount = 0;
-  landedJumpCount = 0;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   getVersion = () => this.version;
   private changed() { this.version++; this.listeners.forEach(fn => fn()); }
@@ -56,8 +53,6 @@ export class PuppetSession {
   events: InteractionEvent[] = [];
   gesture: Gesture | null = null;
   private sequence = 0;
-  private dotRevealUntil = 0;
-  get displayName() { return this.dotRevealUntil ? this.name : this.name.replaceAll('.', ' '); }
   private nameTile: string | null = null;
   private retained = false;
   private confirmedGesture = false;
@@ -66,7 +61,7 @@ export class PuppetSession {
   private history: ArmatureState[] = [];
   private redo: ArmatureState[] = [];
   private activeStroke: Stroke | null = null;
-  private jump: JumpMotion | null = null;
+  private jump: { from: ArmatureState; elapsed: number; height: number; apex: boolean } | null = null;
   private recovery: { from: ArmatureState; to: ArmatureState; elapsed: number } | null = null;
   private lastContacts: Partial<Record<JointId, Point2D>> = {};
   private optimizationStart = 0;
@@ -77,14 +72,7 @@ export class PuppetSession {
   get joints() { return this.engine.getComputedJoints(); }
   get groundY() { const c = this.engine.getConstraints(); return c.pressurePlateY ?? c.groundY; }
   get confirming() { return ['name', 'pose', 'retain'].includes(this.stage); }
-  get animating() { return Boolean(this.dotRevealUntil || this.jump || this.recovery || this.props.some(p => p.state === 'falling') || ['loading', 'artifact', 'stomp', 'hazard'].includes(this.stage)); }
-  get jumpState() {
-    const j = this.joints;
-    const shin = distance(j.shinR, j.footR), clearance = this.groundY - j.pelvis.y;
-    return { phase: this.jump ? (this.jump.elapsed < JUMP_DURATION_MS / 2 ? 'ascent' : 'descent') :
-      this.gesture?.jointId === 'pelvis' && this.gesture.mode === 'ik' && isJumpArmed(j.pelvis, this.groundY, shin) ? 'armed' : 'grounded',
-      elapsed: this.jump?.elapsed ?? 0, shinLength: shin, loinClearance: clearance };
-  }
+  get animating() { return Boolean(this.jump || this.recovery || this.props.some(p => p.state === 'falling') || ['loading', 'artifact', 'stomp', 'hazard'].includes(this.stage)); }
   get airborne() { return Boolean(this.jump); }
   get measurement() { return this.tapes.R && this.tapes.L ? distance(this.tapes.R.endpoint, this.tapes.L.endpoint) : null; }
   get stageId() { return this.stageToken; }
@@ -97,18 +85,8 @@ export class PuppetSession {
     if (hovered !== this.faceHovered) { this.faceHovered = hovered; this.changed(); }
   }
   get faceRadius() { return 30 * .85 * Math.max(.5, this.engine.getArmature().joints.lip.scaleWidth); }
-  stopDrawing() { this.drawing = false; this.activeStroke = null; this.changed(); }
-  cancelRecovery() { this.recovery = null; }
-  moveGround(armature: ArmatureState, height: number | undefined) {
-    this.engine.commitPressurePlate(armature, height);
-    for (const id of CONTACTS) {
-      const contact = this.lastContacts[id];
-      if (contact && Math.abs(contact.y - this.groundY) > 2) delete this.lastContacts[id];
-    }
-    this.rememberGround();
-  }
   begin(jointId: JointId, mode: 'ik' | 'fk') {
-    this.cancelRecovery();
+    this.recovery = null;
     if (this.jump) return false;
     if (this.retained && mode === 'ik') this.retained = false;
     const j = this.joints;
@@ -169,31 +147,6 @@ export class PuppetSession {
         next = { ...next, pinnedTargets: candidate.pinnedTargets };
       }
     }
-    if (gesture?.mode === 'fk' && /^(femur|shin|foot|toe)[RL]$/.test(gesture.jointId) &&
-        this.engine.getConstraints().floorSnap) {
-      const previous = this.engine.getArmature();
-      const groundY = this.groundY;
-      const depth = (pose: ArmatureState) => {
-        const joints = computeArmature(pose, origin);
-        return Math.max(...CONTACTS.map(id => Math.max(joints[id].y, joints[id].endY))) - groundY;
-      };
-      const limit = Math.max(0.5, depth(previous));
-      if (depth(next) > limit) {
-        let low = 0, high = 1;
-        let safe = previous;
-        for (let step = 0; step < 8; step++) {
-          const t = (low + high) / 2;
-          const candidate = interpolateArmatures(previous, next, t, 'linear');
-          if (depth(candidate) <= limit) {
-            low = t;
-            safe = candidate;
-          } else {
-            high = t;
-          }
-        }
-        next = safe;
-      }
-    }
     if (!this.valid(next)) return;
     this.engine.setArmature(next);
     this.rememberGround();
@@ -213,7 +166,8 @@ export class PuppetSession {
     if (this.stage === 'name' && /finger|hand|thumb/.test(g.jointId)) {
       const side: Side = g.jointId.endsWith('L') ? 'L' : 'R';
       const tile = this.letters().find(l => distance(j[TIP[side]], l) < l.radius);
-      this.updateBoardTile(tile?.char ?? null);
+      if (tile && tile.char !== this.nameTile && this.name.length < 32) this.name += tile.char;
+      this.nameTile = tile?.char ?? null;
     }
     if (this.confirming && !g.swiped) {
       for (const side of ['R', 'L'] as const) {
@@ -249,8 +203,8 @@ export class PuppetSession {
     if (info.altKey && info.gazeTarget && !this.confirming) { this.gaze = { ...info.gazeTarget }; this.emit({ type: 'gaze:retained' }); if (this.stage === 'gaze') this.advance('tapes'); }
     const current = this.engine.getArmature();
     const j = this.joints;
-    if (g.changed && g.mode === 'ik' && g.jointId === 'pelvis' && isJumpArmed(j.pelvis, this.groundY, distance(j.shinR, j.footR))) {
-      if (this.startJump()) return true;
+    if (g.mode === 'ik' && g.jointId === 'pelvis' && isJumpArmed(j.pelvis, this.groundY, distance(j.shinR, j.footR))) {
+      this.startJump(); this.changed(); return true;
     }
     if (g.changed) { this.history.push(clone(g.baseline)); this.history = this.history.slice(-100); this.redo = []; }
     if (this.stage === 'gum' && g.changed && ['pelvis', 'footR', 'footL', 'shinR', 'shinL', 'femurR', 'femurL'].includes(g.jointId) &&
@@ -265,32 +219,24 @@ export class PuppetSession {
       this.gaze = { ...info.faceplateRelease.gazePoint };
       this.recovery = null;
       this.emit({ type: 'gaze:retained' });
+      if (this.stage === 'gaze') this.advance('tapes');
       this.changed();
       return false; // The canvas release owns the recoil and its final gaze pose.
     }
     const persistent = !this.snapback || info.preservePose || Object.keys(this.tapes).length || this.gaze || Object.keys(current.pinnedTargets ?? {}).length;
-    if (this.stage === 'off' && !persistent && (info.faceplateRelease || info.laserRelease)) {
-      this.changed();
-      return false;
-    }
     if (persistent || this.stage === 'pose' || this.stage === 'retain' || this.drawing) this.retained = true;
     else if (!this.recovery && g.changed) this.recover(current, this.defaultPose());
     this.changed(); return true;
   }
-  private defaultPose() { return createPosePreset('tpose', { ...this.engine.getArmature(), rootX: this.engine.getCanvasOrigin().x, rootY: this.engine.getCanvasOrigin().y + this.engine.groundOffsetY, isAnchorPinned: this.engine.groundOffsetY === 0 }); }
+  private defaultPose() { return createPosePreset('tpose', { ...this.engine.getArmature(), rootX: this.engine.getCanvasOrigin().x, rootY: this.engine.getCanvasOrigin().y, isAnchorPinned: true }); }
   private recover(from: ArmatureState, to: ArmatureState) { this.recovery = { from: clone(from), to: clone(to), elapsed: 0 }; }
-  confirmPointer(point: Point2D, command: boolean): boolean {
-    if (!this.confirming || !this.faceHovered || (!command && distance(point, this.joints.lip) > this.faceRadius)) return false;
-    this.confirm(command ? 'command' : 'click');
-    return true;
-  }
-  confirm(source: 'swipe' | 'space' | 'click' | 'command') {
+  confirm(source: 'swipe' | 'space') {
     if (!this.confirming || (source === 'space' && !this.faceHovered)) return;
-    if (this.stage === 'name' && !this.name.replaceAll('.', ' ').trim()) { this.setNotice('ENTER YOUR NAME WITH A FINGERTIP.'); return; }
+    if (this.stage === 'name' && !this.name.trim()) { this.setNotice('ENTER YOUR NAME WITH A FINGERTIP.'); return; }
     if (this.stage === 'pose' && !this.poseBeforeSnap) { this.setNotice('STRIKE A POSE FIRST.'); return; }
     this.emit({ type: 'ok:confirmed', source }); this.confirmedGesture = true;
     this.drawing = false;
-    if (this.stage === 'name') { this.rawName = this.name.replaceAll('.', ' ').trim(); this.optimizedName = this.rawName; this.optimizationStart = this.now; this.advance('artifact'); }
+    if (this.stage === 'name') { this.rawName = this.name; this.optimizedName = this.name; this.optimizationStart = this.now; this.advance('artifact'); }
     else if (this.stage === 'pose') { this.engine.setArmature(this.defaultPose()); this.advance('undo'); }
     else if (this.stage === 'retain') { this.spawnPencyl(); this.advance('gaze'); }
   }
@@ -347,9 +293,7 @@ export class PuppetSession {
     const j = this.joints, shin = distance(j.shinR, j.footR);
     if (!isJumpArmed(j.pelvis, this.groundY, shin) || !CONTACTS.some(id => Math.abs(j[id].y - this.groundY) <= 2)) return false;
     this.recovery = null;
-    this.jumpCount++;
-    this.jump = createJumpMotion(this.engine.getArmature(), this.engine.getCanvasOrigin(), this.groundY);
-    this.notice = '';
+    this.jump = { from: clone(this.engine.getArmature()), elapsed: 0, height: Math.max(shin * .65, 48), apex: false };
     Object.values(this.anchors).forEach(a => { if (a?.owner === 'gum') a.active = false; });
     this.changed(); return true;
   }
@@ -388,26 +332,17 @@ export class PuppetSession {
     // Acquisition is independent of narrative; the director decides its scene choreography.
     if (this.stage === 'absorb') this.advance('draw'); this.changed();
   }
-  updateBoardTile(tile: string | null) {
-    if (this.stage !== 'name') return;
-    if (tile && tile !== this.nameTile && /^[A-Z.]$/.test(tile) && this.name.length < 32) {
-      this.name += tile;
-      if (this.name.includes('.')) this.dotRevealUntil = this.now + 2000;
-      this.changed();
-    }
-    this.nameTile = tile;
-  }
   letters() {
     const j = this.joints, radius = Math.max(150, distance(j.handR, j.handL) / 2);
     const center = { x: j.pelvis.x, y: j.lip.y + 100 };
     return 'ABCDEFGHIJKLMNOPQRSTUVWXYZ.'.split('').map((char, i) => ({ char, x: center.x + radius * Math.cos(Math.PI + i / 26 * Math.PI), y: center.y + radius * Math.sin(Math.PI + i / 26 * Math.PI), radius: Math.max(9, radius * .047) }));
   }
   choiceRects() { const c = this.engine.getCanvasOrigin(); const y = this.joints.lip.y - 30; return [-1, 1].map(sign => ({ x: c.x + sign * 120 - 30, y, width: 60, height: 60 })); }
-  startJourney(entry: 'loading' | 'name' = 'loading') {
+  startJourney() {
     if (this.stage !== 'off') return;
     this.preTutorial = { pose: clone(this.engine.getArmature()), constraints: this.engine.getConstraints(), snapback: this.snapback };
     this.clearRuntime(); this.engine.clearPins(); this.engine.resetToTPose({ preserveConstraints: false });
-    this.snapback = true; this.greeting = false; this.name = ''; this.optimizedName = ''; this.advance(entry);
+    this.snapback = true; this.greeting = false; this.name = ''; this.optimizedName = ''; this.advance('loading');
   }
   exitJourney() {
     const saved = this.preTutorial;
@@ -421,7 +356,6 @@ export class PuppetSession {
     this.greeting = true; this.emit({ type: 'tutorial:reset' }); this.rememberGround(); this.changed();
   }
   private clearRuntime() {
-    this.dotRevealUntil = 0;
     this.resetVersion++;
     this.jump = null; this.recovery = null; this.gesture = null; this.props = []; this.tapes = {}; this.gaze = null; this.anchors = {}; this.lastContacts = {};
     this.strokes = []; this.activeStroke = null; this.drawing = false; this.hasPencyl = false; this.spaceAction = null; this.notice = ''; this.faceHovered = false;
@@ -431,7 +365,6 @@ export class PuppetSession {
   tick(ms: number) {
     if (!Number.isFinite(ms) || ms <= 0) return;
     this.now += ms;
-    if (this.dotRevealUntil && this.now >= this.dotRevealUntil) { this.dotRevealUntil = 0; this.changed(); }
     if (this.stage === 'loading' && this.now - this.stageAt >= 3000) this.advance('choice');
     if (this.stage === 'artifact') {
       const progress = Math.min(.8, (this.now - this.optimizationStart) / 8000);
@@ -452,15 +385,15 @@ export class PuppetSession {
     }
     if (this.jump) {
       const jump = this.jump; jump.elapsed += ms;
-      const next = sampleJump(jump, jump.elapsed, this.engine.getCanvasOrigin());
+      const next = { ...jump.from, rootY: jump.from.rootY + jumpOffset(jump.elapsed, jump.height) };
       this.engine.setArmature(next);
-      if (!jump.apex && jump.elapsed >= JUMP_FRAME_MS * 4) {
+      if (!jump.apex && jump.elapsed >= JUMP_FRAME_MS * 3) {
         jump.apex = true; this.emit({ type: 'jump:apex' });
         if (this.stage === 'jump') this.props.push({ id: `hazard-${++this.sequence}`, kind: 'artifact', center: { x: this.joints.pelvis.x, y: this.groundY - 8 }, radius: 8, state: 'free', angle: 0, bornAt: this.now });
       }
       for (const p of this.props.filter(p => p.id.startsWith('hazard-'))) p.center.x += ms * 2;
       if (jump.elapsed >= JUMP_DURATION_MS) {
-        this.jump = null; this.landedJumpCount++; this.rememberGround(); this.emit({ type: 'jump:landed' });
+        this.engine.setArmature(jump.from); this.jump = null; this.rememberGround(); this.emit({ type: 'jump:landed' });
         if (this.stage === 'jump') { this.props = this.props.filter(p => !p.id.startsWith('hazard-')); this.advance('reset'); }
       }
     }
@@ -498,6 +431,6 @@ export class PuppetSession {
   }
   describe() { return { coordinates: 'world; x right, y down', stage: this.stage, notice: this.notice, name: this.name, optimizedName: this.optimizedName, confirming: this.confirming, faceHovered: this.faceHovered,
     spaceAction: this.confirming ? (this.faceHovered ? 'ok' : null) : this.spaceAction, drawing: this.drawing, hasPencyl: this.hasPencyl, selected: this.selected,
-    anchors: this.anchors, tapes: this.tapes, gaze: this.gaze, measurement: this.measurement, props: this.props, strokes: this.strokes.map(s => ({ id: s.id, points: s.points.length })), airborne: this.airborne, jump: this.jumpState,
+    anchors: this.anchors, tapes: this.tapes, gaze: this.gaze, measurement: this.measurement, props: this.props, strokes: this.strokes.map(s => ({ id: s.id, points: s.points.length })), airborne: this.airborne,
     joints: Object.fromEntries(['pelvis', 'lip', 'handR', 'handL', 'fingerTipR', 'fingerTipL', ...CONTACTS].map(id => { const j = this.joints[id as JointId]; return [id, { x: j.x, y: j.y }]; })), events: this.events.slice(-5) }; }
 }

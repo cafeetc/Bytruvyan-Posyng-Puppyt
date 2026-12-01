@@ -737,17 +737,16 @@ export class PoseEngine implements RigController {
         solver: this.constraints.solver,
       }
     );
-    const pose = this.commitPressurePlate(solution.armature, solution.pressurePlateY);
+    this.constraints = {
+      ...this.constraints,
+      pressurePlateY: solution.pressurePlateY,
+    };
+    const pose = this.commitPose(solution.armature, null, true);
     return {
       pose,
       pressurePlateY: solution.pressurePlateY,
       atHardStop: solution.atHardStop,
     };
-  }
-
-  commitPressurePlate(armature: ArmatureState, pressurePlateY: number | undefined): PoseState {
-    this.constraints = { ...this.constraints, pressurePlateY };
-    return this.commitPose(armature, null, true);
   }
 
   mirror(): PoseState {
@@ -793,20 +792,19 @@ export class PoseEngine implements RigController {
     return this.commitPose(clearAllPins(this.pose.armature), this.pose.preset);
   }
 
-  get groundOffsetY(): number {
-    return (this.constraints.pressurePlateY ?? this.constraints.groundY) - this.constraints.groundY;
-  }
-
   resetToTPose(options?: { preserveConstraints?: boolean }): PoseState {
     const preserveConstraints = options?.preserveConstraints ?? true;
     if (!preserveConstraints) {
       this.constraints = createDefaultConstraints(this.canvasOrigin);
+    } else if (this.constraints.pressurePlateY !== undefined) {
+      const { pressurePlateY: _omit, ...rest } = this.constraints;
+      this.constraints = rest;
     }
     const baseTPose = createPosePreset('tpose', {
       ...this.pose.armature,
       rootX: this.canvasOrigin.x,
-      rootY: this.canvasOrigin.y + this.groundOffsetY,
-      isAnchorPinned: this.groundOffsetY === 0,
+      rootY: this.canvasOrigin.y,
+      isAnchorPinned: true,
       hipToggleSign: 1,
     });
     const hasPins = Boolean(
@@ -826,6 +824,14 @@ export class PoseEngine implements RigController {
     const joints = this.computedJoints;
     const staticGroundY = this.constraints.groundY;
     const activePressurePlateY = this.constraints.pressurePlateY ?? staticGroundY;
+
+    const isPointGrounded = (y: number) =>
+      Math.abs(y - activePressurePlateY) <= GROUND_CONTACT_TOLERANCE_PX;
+
+    const groundedFootCount = [
+      [joints.footR.y, joints.toeR.endY],
+      [joints.footL.y, joints.toeL.endY],
+    ].filter((points) => points.some(isPointGrounded)).length;
 
     const groundedBodyContact = BODY_CONTACT_JOINT_IDS.some((id) => {
       const joint = joints[id];
@@ -847,8 +853,6 @@ export class PoseEngine implements RigController {
 
     const footRPin = getGroundContactPin(joints.footR, joints.toeR, activePressurePlateY, 'R');
     const footLPin = getGroundContactPin(joints.footL, joints.toeL, activePressurePlateY, 'L');
-    const groundedFootCount = [footRPin, footLPin]
-      .filter(pin => (pin.weightAbsorption ?? 0) > 0).length;
     const weightAbsorption = Math.max(
       footRPin.weightAbsorption ?? 0,
       footLPin.weightAbsorption ?? 0
